@@ -93,7 +93,7 @@ uart.send=()=>0;set(P,true);set(F,'HIGH')
 assert.equal(run('lastPower'),false);assert.equal(run('lastFan'),'AUTO')
 assert.equal(run('pending'),null)
 uart.send=()=>{throw Error('offline')};set(T,21);assert.equal(run('pending'),null)
-uart.send=send
+uart.send=send;rb(P,49)
 set(M,'HEAT');tick(500);rb(P,48);tick(299)
 assert.deepEqual(writes(),[[P,48]])
 set(P,false);tick(600);rb(P,49);tick(600)
@@ -153,3 +153,24 @@ mqctx.MQTT.publish=()=>{throw Error('offline')}
 assert.equal(mqrun('mqttPublish("room_c",20)'),false)
 vm.runInNewContext(enabled,{...context,MQTT:undefined})
 console.log('PASS MQTT: initially connected, outage, reconnect, fresh online, non-retained, publish exception, absent API')
+
+
+rb(P,49);rb(M,66);tx.length=0
+set(M,'HEAT');set(M,'FAN');tick(500);rb(P,48);tick(300)
+assert.deepEqual(writes(),[[P,48],[M,69]])
+tick(500);rb(M,69)
+set(P,false);set(M,'COOL');tick(500);rb(P,49)
+assert.deepEqual(writes().at(-1),[P,49])
+rb(P,48);set(P,false);tick(6000);before=writes().length;set(M,'HEAT')
+assert.equal(writes().length,before)
+const failBoot={...context,UART:{get:()=>({...uart,send:()=>0})}}
+vm.createContext(failBoot);vm.runInContext(fs.readFileSync(__dirname+'/toshiba.js','utf8'),failBoot)
+assert.equal(vm.runInContext('sendHandshakeStep();hsStep===0 && !ready',failBoot),true)
+for(const [id,value] of [[128,48],[160,52],[176,67],[179,22]]){
+ tx.length=0
+ run('sendCommand('+id+','+value+',"test");requestData('+id+',"read")')
+ assert.deepEqual(tx[0].slice(0,-1),[2,0,3,16,0,0,7,1,48,1,0,2,id,value])
+ assert.deepEqual(tx[1].slice(0,-1),[2,0,3,16,0,0,6,1,48,1,0,1,id])
+ assert.ok(tx.every(valid))
+}
+console.log('PASS replacement mode, OFF priority, stale power, handshake short write, exact SET and GET bytes')

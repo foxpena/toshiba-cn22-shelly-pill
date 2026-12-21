@@ -28,7 +28,6 @@
 //
 // ============================================================
 
-
 // ============================================================
 // UART
 // ============================================================
@@ -40,7 +39,6 @@ uart.configure({
   baud: 9600,
   format: "8E1"
 });
-
 
 // ============================================================
 // VIRTUAL COMPONENTS
@@ -55,7 +53,6 @@ let vcFanRPM  = Virtual.getHandle("number:204");
 let vcTD      = Virtual.getHandle("number:205");
 let vcMode    = Virtual.getHandle("enum:200");
 let vcFan     = Virtual.getHandle("enum:201");
-
 
 // ============================================================
 // COMMANDS
@@ -72,7 +69,6 @@ let CMD_ENERGY  = 0xD8;
 
 let CMD_IDU     = 0xE4;
 let CMD_ODU     = 0xE5;
-
 
 // ============================================================
 // STATE
@@ -97,7 +93,6 @@ let syncing = false;
 
 let lastTotalEnergy = null;
 let lastEnergyTime = 0;
-
 
 // ============================================================
 // MQTT TELEMETRY - V7.10-review
@@ -133,7 +128,6 @@ if (MQTT_ENABLED && typeof MQTT !== "undefined") {
 
 let rxBuffer = [];
 
-
 // ============================================================
 // HELPERS
 // ============================================================
@@ -149,7 +143,6 @@ function hex2(v) {
   return s;
 }
 
-
 function signed8(v) {
 
   if (v > 127) {
@@ -158,7 +151,6 @@ function signed8(v) {
 
   return v;
 }
-
 
 function dump(data) {
 
@@ -175,9 +167,6 @@ function dump(data) {
 
   return s;
 }
-
-
-
 
 // EVENT VALUE
 // ============================================================
@@ -215,7 +204,6 @@ function eventValue(ev) {
   return null;
 }
 
-
 // ============================================================
 // CHECKSUM
 // ============================================================
@@ -234,7 +222,6 @@ function checksum(a) {
   ) & 0xFF;
 }
 
-
 // ============================================================
 // ARRAY -> BINARY STRING
 // ============================================================
@@ -250,7 +237,6 @@ function bytesToString(a) {
   return s;
 }
 
-
 // ============================================================
 // VC UPDATE
 // ============================================================
@@ -264,9 +250,7 @@ function updateVC(handle, value) {
   handle.setValue(value);
 }
 
-
 // ============================================================
-
 
 // SET COMMAND
 // ============================================================
@@ -283,7 +267,6 @@ function sendCommand(cmd, value, name) {
     return false;
   }
 
-
   if (
     value === null ||
     value === undefined ||
@@ -299,9 +282,7 @@ function sendCommand(cmd, value, name) {
     return false;
   }
 
-
   value = Math.round(value);
-
 
   if (value < 0 || value > 255) {
 
@@ -312,7 +293,6 @@ function sendCommand(cmd, value, name) {
 
     return false;
   }
-
 
   let a = [
     0x02,
@@ -335,7 +315,6 @@ function sendCommand(cmd, value, name) {
 
   let packet = bytesToString(a);
 
-
   print("");
   print("========================================");
 
@@ -356,10 +335,8 @@ function sendCommand(cmd, value, name) {
     (DEBUG ? dump(packet) : "[binary]")
   );
 
-
   let sent = 0;
   try { sent = uart.send(packet); } catch (e) { return false; }
-
 
   print(
     "UART RETURN = " +
@@ -370,10 +347,8 @@ function sendCommand(cmd, value, name) {
 
   print("========================================");
 
-
   return sent === packet.length;
 }
-
 
 // ============================================================
 // REQUEST DATA
@@ -384,7 +359,6 @@ function requestData(cmd, name) {
   if (!ready) {
     return;
   }
-
 
   let a = [
     0x02,
@@ -406,7 +380,6 @@ function requestData(cmd, name) {
 
   let packet = bytesToString(a);
 
-
   print("");
 
   print(
@@ -416,10 +389,8 @@ function requestData(cmd, name) {
     (DEBUG ? dump(packet) : "[binary]")
   );
 
-
   let sent = 0;
   try { sent = uart.send(packet); } catch (e) { return false; }
-
 
   print(
     "REQUEST TX = " +
@@ -429,7 +400,6 @@ function requestData(cmd, name) {
   );
   return sent === packet.length;
 }
-
 
 // ============================================================
 // ENERGY DAILY
@@ -539,12 +509,9 @@ function modeValue(mode) {
   return null;
 }
 
-
 // ============================================================
 // SEND MODE ONLY
 // ============================================================
-
-
 
 // MODE DECODE
 // ============================================================
@@ -574,7 +541,6 @@ function decodeMode(value) {
   return null;
 }
 
-
 // ============================================================
 // FAN DECODE
 // ============================================================
@@ -603,7 +569,6 @@ function decodeFan(value) {
 
   return null;
 }
-
 
 // ============================================================
 // READBACK PARSER
@@ -671,17 +636,14 @@ function parseReadback(frame) {
       return;
     }
 
-
     let temp =
       signed8(value);
-
 
     print(
       "ROOM = " +
       temp +
       " C"
     );
-
 
     updateVC(
       vcRoom,
@@ -693,14 +655,12 @@ function parseReadback(frame) {
       temp
     );
 
-
     print(
       "========================================"
     );
 
     return;
   }
-
 
   // ==========================================================
   // OUTDOOR
@@ -717,17 +677,14 @@ function parseReadback(frame) {
       return;
     }
 
-
     let temp =
       signed8(value);
-
 
     print(
       "OUTDOOR = " +
       temp +
       " C"
     );
-
 
     updateVC(
       vcOutdoor,
@@ -739,14 +696,12 @@ function parseReadback(frame) {
       temp
     );
 
-
     print(
       "========================================"
     );
 
     return;
   }
-
 
   print(
     "UNKNOWN READBACK SENSOR"
@@ -756,7 +711,6 @@ function parseReadback(frame) {
     "========================================"
   );
 }
-
 
 // ============================================================
 // 16-byte response: final byte is checksum. Status unknown.
@@ -784,29 +738,23 @@ function parseIDU(frame, dataOffset) {
     return;
   }
 
-
   let tc =
     frame[dataOffset];
-
 
   let tcj =
     frame[dataOffset + 1];
 
-
   let fan =
     frame[dataOffset + 2];
-
 
   print("");
   print("----------------------------------------");
   print("IDU STATUS E4");
 
-
   if (tc !== 127) {
 
     let tcValue =
       signed8(tc);
-
 
     print(
       "TC = " +
@@ -814,19 +762,16 @@ function parseIDU(frame, dataOffset) {
       " C"
     );
 
-
     mqttPublish(
       "tc_c",
       tcValue
     );
   }
 
-
   if (tcj !== 127) {
 
     let tcjValue =
       signed8(tcj);
-
 
     print(
       "TCJ = " +
@@ -834,35 +779,29 @@ function parseIDU(frame, dataOffset) {
       " C"
     );
 
-
     mqttPublish(
       "tcj_c",
       tcjValue
     );
   }
 
-
   print(
     "FAN RAW = " +
     fan
   );
-
 
   updateVC(
     vcFanRPM,
     fan
   );
 
-
   mqttPublish(
     "fan_raw",
     fan
   );
 
-
   print("----------------------------------------");
 }
-
 
 // ============================================================
 // ODU STATUS E5
@@ -882,7 +821,6 @@ function parseODU(frame, dataOffset) {
     return;
   }
 
-
   let td =
     frame[dataOffset];
 
@@ -898,11 +836,9 @@ function parseODU(frame, dataOffset) {
   let iac =
     frame[dataOffset + 6];
 
-
   print("");
   print("----------------------------------------");
   print("ODU STATUS E5");
-
 
   // ==========================================================
   // TD
@@ -913,26 +849,22 @@ function parseODU(frame, dataOffset) {
     let t =
       signed8(td);
 
-
     print(
       "TD = " +
       t +
       " C"
     );
 
-
     updateVC(
       vcTD,
       t
     );
-
 
     mqttPublish(
       "td_c",
       t
     );
   }
-
 
   // ==========================================================
   // TS
@@ -943,20 +875,17 @@ function parseODU(frame, dataOffset) {
     let tsValue =
       signed8(ts);
 
-
     print(
       "TS = " +
       tsValue +
       " C"
     );
 
-
     mqttPublish(
       "ts_c",
       tsValue
     );
   }
-
 
   // ==========================================================
   // TE
@@ -967,20 +896,17 @@ function parseODU(frame, dataOffset) {
     let teValue =
       signed8(te);
 
-
     print(
       "TE = " +
       teValue +
       " C"
     );
 
-
     mqttPublish(
       "te_c",
       teValue
     );
   }
-
 
   // ==========================================================
   // LOAD
@@ -991,7 +917,6 @@ function parseODU(frame, dataOffset) {
     print("LOAD RAW = " + load);
     mqttPublish("load_raw", load);
   }
-
 
   // ==========================================================
   // IAC
@@ -1004,13 +929,11 @@ function parseODU(frame, dataOffset) {
       iac
     );
 
-
     mqttPublish(
       "iac_raw",
       iac
     );
   }
-
 
   print("----------------------------------------");
 }
@@ -1035,7 +958,6 @@ function processFrame(frame) {
     return;
   }
 
-
   // ==========================================================
   // SET ACK
   // ==========================================================
@@ -1050,7 +972,6 @@ function processFrame(frame) {
 
     return;
   }
-
 
   // ==========================================================
   // 17 BYTE READBACK
@@ -1071,7 +992,6 @@ function processFrame(frame) {
     return;
   }
 
-
   // ==========================================================
   // 15 BYTE BROADCAST
   // ==========================================================
@@ -1088,7 +1008,6 @@ function processFrame(frame) {
     let value =
       frame[13];
 
-
     if (
       sensor === CMD_ROOM &&
       value !== 127
@@ -1097,26 +1016,22 @@ function processFrame(frame) {
       let temp =
         signed8(value);
 
-
       print(
         "BROADCAST ROOM = " +
         temp +
         " C"
       );
 
-
       updateVC(
         vcRoom,
         temp
       );
-
 
       mqttPublish(
         "room_c",
         temp
       );
     }
-
 
     if (
       sensor === CMD_OUTDOOR &&
@@ -1126,19 +1041,16 @@ function processFrame(frame) {
       let temp =
         signed8(value);
 
-
       print(
         "BROADCAST OUTDOOR = " +
         temp +
         " C"
       );
 
-
       updateVC(
         vcOutdoor,
         temp
       );
-
 
       mqttPublish(
         "outdoor_c",
@@ -1146,10 +1058,8 @@ function processFrame(frame) {
       );
     }
 
-
     return;
   }
-
 
   // ==========================================================
   // E4 IDU
@@ -1168,7 +1078,6 @@ function processFrame(frame) {
     return;
   }
 
-
   // ==========================================================
   // E5 ODU
   // ==========================================================
@@ -1186,13 +1095,11 @@ function processFrame(frame) {
     return;
   }
 
-
   print(
     "UNHANDLED FRAME LENGTH = " +
     frame.length
   );
 }
-
 
 // ============================================================
 // One byte of length plus eight envelope bytes. Never buffer a full chunk.
@@ -1255,14 +1162,12 @@ function receiveBytes(data) {
   processRxBuffer(false);
 }
 
-
 function maintain() {
   let now = clockMs();
   expireRx(now);
   expirePower(now);
   checkControl(now);
 }
-
 
 // ============================================================
 
@@ -1295,6 +1200,7 @@ function cancelControl(reason) {
     syncControl(CMD_MODE);
   }
   if (old !== null) {
+    if (old.cmd === CMD_POWER && reason !== "readback mismatch") powerAt = null;
     print("Control " + old.cmd + ": " + reason);
     syncControl(old.cmd);
   }
@@ -1318,6 +1224,7 @@ function confirm(cmd, value) {
 function startSet(cmd, raw, want) {
   let now = clockMs();
   if (!sendCommand(cmd, raw, "control")) {
+    if (cmd === CMD_POWER) powerAt = null;
     print("Incomplete SET " + cmd);
     syncControl(cmd);
     return false;
@@ -1376,6 +1283,13 @@ function control(cmd, ev) {
     raw = v;
   }
   if (raw === null) return;
+  // A new mode while waiting for ON replaces only the queued mode.
+  // Never send a second ON or extend the original deadline.
+  if (cmd === CMD_MODE && delayedMode !== null) {
+    if (clockMs() >= delayedMode.until) cancelControl("mode expired");
+    else delayedMode.value = v;
+    return;
+  }
   let reversing = pending !== null && pending.cmd === cmd && pending.want !== v;
   if (!reversing && v === confirmed(cmd) && delayedMode === null) return;
   if (pending !== null && pending.cmd === cmd && pending.want === v) return;
@@ -1423,7 +1337,6 @@ let handshake = [
   "\x02\x00\x02\x00\x00\x00\x00\xFE"
 ];
 
-
 let handshake2 = [
 
   "\x02\x00\x02\x01\x00\x00\x02\x00\x00\xFB",
@@ -1431,14 +1344,12 @@ let handshake2 = [
   "\x02\x00\x02\x02\x00\x00\x02\x00\x00\xFA"
 ];
 
-
 // ============================================================
 // HANDSHAKE STATE
 // ============================================================
 
 let hsStep =
   0;
-
 
 // Same eight packets and relative delays as V7.9. Stop on a short write.
 function sendHandshakeStep() {
@@ -1468,13 +1379,11 @@ function sendHandshakeStep() {
 let loopStep =
   0;
 
-
 function mainLoopStep() {
 
   if (!ready) {
     return;
   }
-
 
   // ==========================================================
   // STEP 0 - POWER
@@ -1487,7 +1396,6 @@ function mainLoopStep() {
       "POWER"
     );
   }
-
 
   // ==========================================================
   // STEP 1 - MODE
@@ -1503,7 +1411,6 @@ function mainLoopStep() {
     );
   }
 
-
   // ==========================================================
   // STEP 2 - TARGET
   // ==========================================================
@@ -1517,7 +1424,6 @@ function mainLoopStep() {
       "TARGET"
     );
   }
-
 
   // ==========================================================
   // STEP 3 - FAN
@@ -1533,7 +1439,6 @@ function mainLoopStep() {
     );
   }
 
-
   // ==========================================================
   // STEP 4 - ROOM
   // ==========================================================
@@ -1547,7 +1452,6 @@ function mainLoopStep() {
       "ROOM"
     );
   }
-
 
   // ==========================================================
   // STEP 5 - OUTDOOR
@@ -1563,7 +1467,6 @@ function mainLoopStep() {
     );
   }
 
-
   // ==========================================================
   // STEP 6 - IDU E4
   // ==========================================================
@@ -1577,7 +1480,6 @@ function mainLoopStep() {
       "IDU E4"
     );
   }
-
 
   // ==========================================================
   // STEP 7 - ODU E5
@@ -1593,7 +1495,6 @@ function mainLoopStep() {
     );
   }
 
-
   // ==========================================================
   // STEPS 8...16
   //
@@ -1601,7 +1502,6 @@ function mainLoopStep() {
   // Toshiba broadcasts can arrive here.
   //
   // ==========================================================
-
 
   // ==========================================================
   // Verification GETs are scheduled by checkControl.
@@ -1622,7 +1522,6 @@ function mainLoopStep() {
     );
   }
 
-
   // ==========================================================
   // STEP 19 - IDU
   // ==========================================================
@@ -1637,7 +1536,6 @@ function mainLoopStep() {
     );
   }
 
-
   // ==========================================================
   // STEP 20 - ODU
   // ==========================================================
@@ -1651,7 +1549,6 @@ function mainLoopStep() {
       "ODU E5"
     );
   }
-
 
   // ==========================================================
   // STEP 21 - ENERGY DAILY
@@ -1671,13 +1568,11 @@ function mainLoopStep() {
     );
   }
 
-
   // ==========================================================
   // NEXT STEP
   // ==========================================================
 
   loopStep++;
-
 
   if (
     loopStep > 21
@@ -1686,7 +1581,6 @@ function mainLoopStep() {
     loopStep =
       0;
   }
-
 
   // ~22 x 2750 ms = 60.5 s
 
@@ -1697,7 +1591,6 @@ function mainLoopStep() {
   );
 }
 
-
 // ============================================================
 // START MAIN LOOP
 // ============================================================
@@ -1707,12 +1600,10 @@ function startMainLoop() {
   loopStep =
     0;
 
-
   print("");
   print(
     "START MAIN LOOP"
   );
-
 
   Timer.set(
     500,
@@ -1721,33 +1612,9 @@ function startMainLoop() {
   );
 }
 
-
 // ============================================================
 // BOOT
-// ============================================================
-
-print("");
-print("########################################");
-print("# TOSHIBA PILL V7.10-review");
-print("#");
-print("# IO1 = TX");
-print("# IO2 = RX");
-print("# UART = 9600 8E1");
-print("#");
-print("# STREAM PARSER     = YES");
-print("# FRAME LENGTH      = BYTE6 + 8");
-print("# D8 ENERGY         = YES");
-print("# POWER ESTIMATE    = YES");
-print("# TARGET VERIFY     = YES");
-print("# MODE FIX          = YES");
-print("# MODE VERIFY       = YES");
-print("# MQTT TELEMETRY    = " + (MQTT_ENABLED ? "ENABLED" : "DISABLED"));
-print("#");
-print("# MQTT BASE:");
-print("# " + MQTT_BASE + "/");
-print("########################################");
-
-
+print("TOSHIBA V7.10-review UART 9600 8E1");
 uart.recv(receiveBytes);
 Timer.set(250, true, maintain);
 Timer.set(
@@ -1759,7 +1626,6 @@ Timer.set(
     print(
       "START HANDSHAKE"
     );
-
 
     sendHandshakeStep();
   }
