@@ -79,3 +79,55 @@ d8(101,1000);assert.equal(watts().length,2)
 d8(102,59000);assert.equal(watts().at(-1),120)
 tick(151000);assert.equal(run('powerStatus'),'stale')
 console.log('PASS D8: quantization, rollover, reset, clock jumps, minimum window, gap and stale estimate')
+
+
+const P=128,F=160,M=176,T=179
+const rb=(id,v)=>rx(frame(17,id,v))
+const set=(id,v)=>run('control('+id+',{value:'+JSON.stringify(v)+'})')
+const writes=()=>tx.filter(a=>a.length===15).map(a=>a.slice(12,14))
+tx.length=0
+set(M,'HEAT');assert.deepEqual(writes(),[])
+rb(P,49);rb(F,65);rb(M,66);rb(T,20)
+const send=uart.send
+uart.send=()=>0;set(P,true);set(F,'HIGH')
+assert.equal(run('lastPower'),false);assert.equal(run('lastFan'),'AUTO')
+assert.equal(run('pending'),null)
+uart.send=()=>{throw Error('offline')};set(T,21);assert.equal(run('pending'),null)
+uart.send=send
+set(M,'HEAT');tick(500);rb(P,48);tick(299)
+assert.deepEqual(writes(),[[P,48]])
+set(P,false);tick(600);rb(P,49);tick(600)
+assert.deepEqual(writes(),[[P,48],[P,49]])
+set(M,'HEAT');tick(500);rb(P,48);tick(300)
+assert.deepEqual(writes().at(-1),[M,67]);tick(500);rb(M,67)
+assert.equal(run('lastMode'),'HEAT')
+for(const [id,v,b] of [[F,'HIGH',54],[M,'DRY',68],[T,23,23],[P,false,49]]){
+ set(id,v);assert.deepEqual(writes().at(-1),[id,b])
+ assert.notEqual(run('confirmed('+id+')'),v)
+ tick(500);assert.deepEqual(tx.at(-1).slice(11,13),[1,id]);rb(id,b)
+ assert.equal(run('confirmed('+id+')'),v);assert.equal(run('pending'),null)
+}
+set(M,'COOL');const count=writes().length;tick(5100);rb(P,48);tick(900)
+assert.equal(writes().length,count);assert.equal(run('pending'),null)
+set(F,'LOW');tick(500);rb(F,54);assert.equal(run('pending'),null)
+assert.ok(log.some(s=>s.includes('mismatch')))
+set(T,25);uart.send=()=>0;tick(500);uart.send=send
+assert.equal(run('pending'),null)
+set(T,26);tick(500);tick(4500);assert.equal(run('lastTarget'),23)
+set(T,22);set(T,24);tick(500);rb(T,24);assert.equal(run('lastTarget'),24)
+tick(91000);let before=writes().length;set(M,'HEAT');assert.equal(writes().length,before)
+context.Shelly.getCurrentScriptId=()=>1
+let current=17
+context.fake={getValue:()=>current,setValue(v){current=v;run('control(179,{value:'+v+'})')}}
+run('vcTarget=fake');rb(T,21);assert.equal(current,21)
+run('control(179,{value:21})');current=20;run('control(179,{value:20,source:"script:1"})')
+run('control(179,{value:19})');assert.equal(writes().length,before)
+uart.send=()=>0;set(T,20);assert.equal(current,21);uart.send=send
+const boot=[],delays=[]
+const bootContext={...context,UART:{get:()=>({...uart,send(s){boot.push(Buffer.from(s,'latin1').toString('hex'));return s.length}})},Timer:{set(ms,repeat,cb){if(!repeat)delays.push([ms,cb])}}}
+vm.runInNewContext(fs.readFileSync(__dirname+'/toshiba.js','utf8'),bootContext)
+for(const expected of [1000,500,500,500,500,500,2500,500,1500]){
+ const [delay,cb]=delays.shift();assert.equal(delay,expected);cb()
+}
+assert.deepEqual(boot,['02ffff0000000002','02ffff0100000102fe','020000000000020202fa','0200018101000200007b','020001020000020000fe','02000200000000fe','020002010000020000fb','020002020000020000fa'])
+console.log('PASS controls: SET/GET, mismatch, timeout, supersession, delayed mode, VC echo, eight boot packets and timing')
