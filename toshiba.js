@@ -78,6 +78,7 @@ let CMD_ODU     = 0xE5;
 // STATE
 // ============================================================
 
+let DEBUG = false;
 let ready = false;
 
 let lastPower  = null;
@@ -106,25 +107,27 @@ let lastEnergyTime = 0;
 let MQTT_ENABLED = false;
 let MQTT_BASE = "toshiba/unit_01";
 
+// Publish fresh samples only. Never replay a previous session on reconnect.
 function mqttPublish(name, value) {
   if (!MQTT_ENABLED || typeof MQTT === "undefined") return false;
-  if (!MQTT.isConnected()) return false;
-  return MQTT.publish(MQTT_BASE + "/" + name, String(value), 0, true);
+  try {
+    if (!MQTT.isConnected()) return false;
+    return MQTT.publish(MQTT_BASE + "/" + name, String(value), 0, false);
+  } catch (e) {
+    return false;
+  }
 }
-
+function connectTelemetry() {
+  mqttPublish("status", "waiting");
+  mqttPublish("power_status", "unknown");
+}
 if (MQTT_ENABLED && typeof MQTT !== "undefined") {
-MQTT.setConnectHandler(function() {
-  print("MQTT CONNECTED - TOSHIBA TELEMETRY READY");
-  mqttPublish("status", "online");
-});
-
-MQTT.setDisconnectHandler(function() {
-  print("MQTT DISCONNECTED");
-});
+  MQTT.setConnectHandler(connectTelemetry);
+  MQTT.setDisconnectHandler(function() { print("MQTT disconnected"); });
+  if (MQTT.isConnected()) connectTelemetry();
 }
-
-
 // ============================================================
+
 // RX STREAM BUFFER
 // ============================================================
 
@@ -174,24 +177,8 @@ function dump(data) {
 }
 
 
-function dumpArray(a) {
-
-  let s = "";
-
-  for (let i = 0; i < a.length; i++) {
-
-    if (i > 0) {
-      s += " ";
-    }
-
-    s += hex2(a[i]);
-  }
-
-  return s;
-}
 
 
-// ============================================================
 // EVENT VALUE
 // ============================================================
 
@@ -279,32 +266,8 @@ function updateVC(handle, value) {
 
 
 // ============================================================
-// RAW SEND
-// ============================================================
-
-function sendRaw(data, name) {
-
-  print("");
-
-  print(
-    "TX " +
-    name +
-    ": " +
-    dump(data)
-  );
-
-  let sent = uart.send(data);
-
-  print(
-    "TX RESULT = " +
-    sent +
-    "/" +
-    data.length
-  );
-}
 
 
-// ============================================================
 // SET COMMAND
 // ============================================================
 
@@ -390,7 +353,7 @@ function sendCommand(cmd, value, name) {
 
   print(
     "PACKET = " +
-    dump(packet)
+    (DEBUG ? dump(packet) : "[binary]")
   );
 
 
@@ -450,7 +413,7 @@ function requestData(cmd, name) {
     "REQUEST " +
     name +
     ": " +
-    dump(packet)
+    (DEBUG ? dump(packet) : "[binary]")
   );
 
 
@@ -536,7 +499,8 @@ function parseEnergy(frame) {
     if (watts > 0 && watts <= 100000) {
       updateVC(vcPowerW, watts);
       mqttPublish("power_estimate_w", watts);
-      setPowerStatus("estimated");
+      powerStatus = "estimated";
+      mqttPublish("power_status", powerStatus);
     } else {
       setPowerStatus("unknown");
     }
@@ -665,6 +629,7 @@ function parseReadback(frame) {
     powerAt = clockMs();
     if (!lastPower && delayedMode !== null && pending === null) cancelControl("power off");
     confirm(sensor, lastPower);
+    mqttPublish("status", "online");
     mqttPublish("power", lastPower ? "ON" : "OFF");
     return;
   }
@@ -1055,17 +1020,6 @@ function parseODU(frame, dataOffset) {
 
 function processFrame(frame) {
 
-  print("");
-
-  print(
-    "FRAME [" +
-    frame.length +
-    "]: " +
-    dumpArray(frame)
-  );
-
-
-  // ==========================================================
   // ENERGY DAILY
   // ==========================================================
 
@@ -1300,7 +1254,7 @@ function receiveBytes(data) {
   }
   processRxBuffer(false);
 }
-uart.recv(receiveBytes);
+
 
 function maintain() {
   let now = clockMs();
@@ -1308,7 +1262,7 @@ function maintain() {
   expirePower(now);
   checkControl(now);
 }
-Timer.set(250, true, maintain);
+
 
 // ============================================================
 
@@ -1491,7 +1445,7 @@ function sendHandshakeStep() {
   if (hsStep === 8) {
     ready = true;
     print("TOSHIBA V7.10-review READY");
-    mqttPublish("status", "online");
+
     startMainLoop();
     return;
   }
@@ -1794,6 +1748,8 @@ print("# " + MQTT_BASE + "/");
 print("########################################");
 
 
+uart.recv(receiveBytes);
+Timer.set(250, true, maintain);
 Timer.set(
   1000,
   false,

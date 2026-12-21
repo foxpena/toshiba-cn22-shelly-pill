@@ -131,3 +131,25 @@ for(const expected of [1000,500,500,500,500,500,2500,500,1500]){
 }
 assert.deepEqual(boot,['02ffff0000000002','02ffff0100000102fe','020000000000020202fa','0200018101000200007b','020001020000020000fe','02000200000000fe','020002010000020000fb','020002020000020000fa'])
 console.log('PASS controls: SET/GET, mismatch, timeout, supersession, delayed mode, VC echo, eight boot packets and timing')
+
+
+let connected=true,onConnect,onDisconnect
+const published=[]
+const mqctx={...context, MQTT:{
+ isConnected:()=>connected,setConnectHandler:fn=>onConnect=fn,setDisconnectHandler:fn=>onDisconnect=fn,
+ publish(...args){published.push(args);return true}
+}}
+const enabled=fs.readFileSync(__dirname+'/toshiba.js','utf8').replace('let MQTT_ENABLED = false','let MQTT_ENABLED = true')
+vm.createContext(mqctx);vm.runInContext(enabled,mqctx)
+const mqrun=src=>vm.runInContext(src,mqctx)
+assert.equal(published[0][1],'waiting')
+connected=false;onDisconnect();mqrun('mqttPublish("room_c",37)')
+assert.equal(published.length,2)
+connected=true;onConnect();assert.equal(published.length,4)
+mqctx.sample=frame(17,P,48);mqrun('parseReadback(sample)')
+assert.deepEqual(published.slice(-2).map(p=>p[1]),['online','ON'])
+assert.ok(published.every(p=>p[2]===0&&p[3]===false&&p[1]!=='37'))
+mqctx.MQTT.publish=()=>{throw Error('offline')}
+assert.equal(mqrun('mqttPublish("room_c",20)'),false)
+vm.runInNewContext(enabled,{...context,MQTT:undefined})
+console.log('PASS MQTT: initially connected, outage, reconnect, fresh online, non-retained, publish exception, absent API')
