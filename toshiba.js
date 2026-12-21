@@ -477,266 +477,72 @@ function requestData(cmd, name) {
 //
 // ============================================================
 
-function parseEnergy(frame) {
-
-  if (
-    
-    frame.length !== 70
-  ) {
-
-    print(
-      "ENERGY INVALID LENGTH = " +
-      frame.length
-    );
-
-    return;
+// D8 is a candidate daily Wh counter. Keep the baseline across equal readings.
+let energySeen = null;
+let energyWall = 0;
+let energyLocal = null;
+let powerStatus = "unknown";
+let POWER_MAX_AGE = 150000;
+function setPowerStatus(state) {
+  if (state !== powerStatus) {
+    powerStatus = state;
+    mqttPublish("power_status", state);
+    print("Estimated mean power: " + state);
   }
-
-
-  if (frame[14] !== CMD_ENERGY) {
-
-    print(
-      "ENERGY SENSOR MISMATCH = 0x" +
-      hex2(frame[14])
-    );
-
-    return;
+}
+function expirePower(now) {
+  if (energySeen === null) return;
+  if (now < energySeen || now - energySeen > POWER_MAX_AGE) {
+    lastTotalEnergy = null;
+    energySeen = null;
+    setPowerStatus("stale");
+  } else if (now - lastEnergyTime > POWER_MAX_AGE) {
+    setPowerStatus("stale");
   }
-
-
-  print("");
-  print("########################################");
-  print("# ENERGY_DAILY 0xD8");
-  print("########################################");
-
-
-  let totalEnergy = 0;
-
-
-  for (let i = 0; i < 24; i++) {
-
-    let pos =
-      21 +
-      (i * 2);
-
-
-    let hourWh =
-      frame[pos] +
-      (
-        frame[pos + 1] *
-        256
-      );
-
-
-    totalEnergy +=
-      hourWh;
-
-
-    if (hourWh > 0) {
-
-      print(
-        "HOUR " +
-        i +
-        " = " +
-        hourWh +
-        " Wh"
-      );
-    }
-  }
-
-
-  print("----------------------------------------");
-
-  print(
-    "DAILY ENERGY = " +
-    totalEnergy +
-    " Wh"
-  );
-
-
-  let now =
-    Date.now();
-
-
-  // ==========================================================
-  // FIRST SAMPLE
-  // ==========================================================
-
-  if (
-    lastTotalEnergy === null ||
-    lastEnergyTime === 0
-  ) {
-
-    lastTotalEnergy =
-      totalEnergy;
-
-    lastEnergyTime =
-      now;
-
-
-    print(
-      "ENERGY BASELINE SAVED"
-    );
-
-    print(
-      "WAITING NEXT D8 SAMPLE FOR POWER"
-    );
-
-    mqttPublish(
-      "energy_today_wh",
-      totalEnergy
-    );
-
-    print(
-      "########################################"
-    );
-
-    return;
-  }
-
-
-  // ==========================================================
-  // NEW DAY / COUNTER RESET
-  // ==========================================================
-
-  if (
-    totalEnergy <
-    lastTotalEnergy
-  ) {
-
-    print(
-      "ENERGY COUNTER RESET / NEW DAY"
-    );
-
-
-    lastTotalEnergy =
-      totalEnergy;
-
-    lastEnergyTime =
-      now;
-
-
-    mqttPublish(
-      "energy_today_wh",
-      totalEnergy
-    );
-
-    return;
-  }
-  // ==========================================================
-  // POWER ESTIMATE
-  // ==========================================================
-
-  let energyDelta =
-    totalEnergy -
-    lastTotalEnergy;
-
-
-  let timeDelta =
-    now -
-    lastEnergyTime;
-
-
-  print(
-    "ENERGY DELTA = " +
-    energyDelta +
-    " Wh"
-  );
-
-
-  print(
-    "TIME DELTA = " +
-    (
-      timeDelta /
-      1000
-    ) +
-    " s"
-  );
-
-
-  if (
-    energyDelta > 0 &&
-    timeDelta > 0
-  ) {
-
-    let wattage =
-      energyDelta *
-      3600000 /
-      timeDelta;
-
-
-    wattage =
-      Math.round(
-        wattage
-      );
-
-
-    print("***************************************");
-
-    print(
-      "ARVIOITU KESKITEHO = " +
-      wattage +
-      " W"
-    );
-
-    print("***************************************");
-
-
-    updateVC(
-      vcPowerW,
-      wattage
-    );
-
-    mqttPublish(
-      "power_estimate_w",
-      wattage
-    );
-
-    mqttPublish(
-      "energy_today_wh",
-      totalEnergy
-    );
-
-  } else if (
-    energyDelta === 0
-  ) {
-
-    print("***************************************");
-    print("ARVIOITU KESKITEHO = 0 W");
-    print("***************************************");
-
-
-    updateVC(
-      vcPowerW,
-      0
-    );
-
-    mqttPublish(
-      "power_estimate_w",
-      0
-    );
-
-    mqttPublish(
-      "energy_today_wh",
-      totalEnergy
-    );
-  }
-
-
-  lastTotalEnergy =
-    totalEnergy;
-
-  lastEnergyTime =
-    now;
-
-
-  print(
-    "########################################"
-  );
 }
 
+function parseEnergy(frame) {
+  if (frame.length !== 70 || frame[14] !== CMD_ENERGY) return;
+  let total = 0;
+  for (let i = 21; i <= 67; i += 2) total += frame[i] + 256 * frame[i+1];
+  let now = clockMs();
+  let wall = Date.now();
+  let local = null;
+  if (typeof Shelly !== "undefined" && typeof Shelly.getComponentStatus === "function") {
+    let sys = Shelly.getComponentStatus("sys");
+    if (sys && sys.time) local = sys.time;
+  }
+  expirePower(now);
+  let reset = lastTotalEnergy === null || total < lastTotalEnergy ||
+    (local !== null && energyLocal !== null && local < energyLocal) ||
+    (energySeen !== null && Math.abs(wall - energyWall - (now - energySeen)) > 5000);
+  energySeen = now;
+  energyWall = wall;
+  energyLocal = local;
+  mqttPublish("energy_today_wh", total);
+  let elapsed = now - lastEnergyTime;
+  if (reset || elapsed <= 0 || elapsed > 600000) {
+    setPowerStatus("unknown");
+  } else if (total === lastTotalEnergy) {
+    // No resolution yet. Keep the preceding estimate only until expiry.
+    return;
+  } else {
+    if (elapsed < 30000) return;
+    let watts = Math.round((total - lastTotalEnergy) * 3600000 / elapsed);
+    if (watts > 0 && watts <= 100000) {
+      updateVC(vcPowerW, watts);
+      mqttPublish("power_estimate_w", watts);
+      setPowerStatus("estimated");
+    } else {
+      setPowerStatus("unknown");
+    }
+  }
+  lastTotalEnergy = total;
+  lastEnergyTime = now;
+}
 
 // ============================================================
+
 // MODE VALUE
 // ============================================================
 
@@ -1777,6 +1583,7 @@ uart.recv(receiveBytes);
 function maintain() {
   let now = clockMs();
   expireRx(now);
+  expirePower(now);
 }
 Timer.set(250, true, maintain);
 

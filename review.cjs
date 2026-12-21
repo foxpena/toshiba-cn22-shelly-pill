@@ -57,3 +57,25 @@ assert.equal(rooms().at(-1),24)
 rx(Array(9000).fill(2));assert.ok(run('rxBuffer.length')<263)
 now+=1500;run('maintain()');assert.equal(run('rxBuffer.length'),0)
 console.log('PASS RX: noise, split header, short/long lengths, expiry, consecutive frames, bounded input')
+
+
+let wall=10000000,local='22:01'
+context.Date={now:()=>wall}
+context.Shelly.getComponentStatus=()=>({time:local})
+function tick(ms){now+=ms;wall+=ms;run('maintain()')}
+function d8(wh,ms=60000){
+ tick(ms);const a=frame(70,216);a[67]=wh%256;a[68]=wh>>8
+ a[69]=0;a[69]=(-a.slice(1).reduce((x,y)=>x+y,0))&255;rx(a)
+}
+const watts=()=>mqtt.filter(x=>x[0]==='power_estimate_w').map(x=>+x[1])
+d8(300);d8(300);assert.deepEqual(watts(),[])
+d8(302);assert.deepEqual(watts(),[60])
+d8(302);d8(302);d8(302);assert.equal(run('powerStatus'),'stale')
+d8(306);assert.deepEqual(watts(),[60,60])
+d8(1);local='00:01';d8(4);wall-=20000;d8(8);wall+=50000;d8(10)
+assert.equal(watts().length,2)
+tick(151000);d8(100);assert.equal(watts().length,2)
+d8(101,1000);assert.equal(watts().length,2)
+d8(102,59000);assert.equal(watts().at(-1),120)
+tick(151000);assert.equal(run('powerStatus'),'stale')
+console.log('PASS D8: quantization, rollover, reset, clock jumps, minimum window, gap and stale estimate')
