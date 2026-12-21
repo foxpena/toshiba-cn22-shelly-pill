@@ -1,5 +1,5 @@
 // ============================================================
-// TOSHIBA PILL V7.9-review
+// TOSHIBA PILL V7.10-review
 //
 // V7.5 FRAME LENGTH FIX
 // + ENERGY_DAILY 0xD8
@@ -98,7 +98,7 @@ let lastEnergyTime = 0;
 
 
 // ============================================================
-// MQTT TELEMETRY - V7.9-review
+// MQTT TELEMETRY - V7.10-review
 // ============================================================
 
 // Set true when MQTT telemetry is needed.
@@ -1713,240 +1713,75 @@ function processFrame(frame) {
 
 
 // ============================================================
-// RX STREAM PARSER
-//
-// IMPORTANT:
-//
-// Toshiba source calculates:
-//
-// last_index = 6 + byte[6] + 1
-//
-// Therefore actual NUMBER OF BYTES is:
-//
-// byte[6] + 8
-//
-// Examples:
-//
-// 0x07 + 8 = 15
-// 0x08 + 8 = 16
-// 0x09 + 8 = 17
-// 0x0E + 8 = 22
-// 0x3E + 8 = 70
-//
-// ============================================================
+// One byte of length plus eight envelope bytes. Never buffer a full chunk.
+let RX_MAX = 263;
+let RX_IDLE = 1000;
+let rxAt = 0;
+function clockMs() {
+  if (typeof Shelly !== "undefined" && typeof Shelly.getUptimeMs === "function") {
+    return Shelly.getUptimeMs();
+  }
+  return Date.now();
+}
 
-function processRxBuffer() {
-
-  while (
-    rxBuffer.length >= 8
-  ) {
-
-
-    // ========================================================
-    // FIND START BYTE
-    // ========================================================
-
-    while (
-      rxBuffer.length > 0 &&
-      rxBuffer[0] !== 0x02
-    ) {
-
-      rxBuffer.splice(
-        0,
-        1
-      );
-    }
-
-
-    if (
-      rxBuffer.length < 8
-    ) {
-
-      return;
-    }
-
-
-    // ========================================================
-    // NORMAL TOSHIBA FRAME
-    // ========================================================
-
-    if (
-      rxBuffer[1] === 0x00 &&
-      rxBuffer[2] === 0x03
-    ) {
-
-      // Correct total byte count = byte[6] + 8.
-
-      let frameLength =
-        rxBuffer[6] + 8;
-
-
-      if (
-        frameLength < 8 ||
-        frameLength > 300
-      ) {
-
-        print(
-          "RX INVALID LENGTH = " +
-          frameLength
-        );
-
-
-        rxBuffer.splice(
-          0,
-          1
-        );
-
-
-        continue;
-      }
-
-
-      if (
-        rxBuffer.length <
-        frameLength
-      ) {
-
-        return;
-      }
-
-
-      let frame =
-        rxBuffer.splice(
-          0,
-          frameLength
-        );
-
-
-      // ======================================================
-      // CHECKSUM
-      // ======================================================
-
-      let withoutChecksum =
-        frame.slice(
-          0,
-          frame.length - 1
-        );
-
-
-      let expected =
-        checksum(
-          withoutChecksum
-        );
-
-
-      let received =
-        frame[
-          frame.length - 1
-        ];
-
-
-      if (
-        expected !== received
-      ) {
-
-        print("");
-        print(
-          "!!! RX CHECKSUM ERROR !!!"
-        );
-
-
-        print(
-          "EXPECTED = 0x" +
-          hex2(expected)
-        );
-
-
-        print(
-          "RECEIVED = 0x" +
-          hex2(received)
-        );
-
-
-        print(
-          "FRAME = " +
-          dumpArray(frame)
-        );
-
-
-        continue;
-      }
-
-
-      processFrame(
-        frame
-      );
-
-
+function processRxBuffer(expired) {
+  let pos = 0;
+  let end = rxBuffer.length;
+  while (pos < end) {
+    let left = end - pos;
+    if (rxBuffer[pos] !== 2 ||
+        (left > 1 && rxBuffer[pos+1] !== 0) ||
+        (left > 2 && rxBuffer[pos+2] !== 3)) {
+      pos++;
       continue;
     }
-
-
-    // ========================================================
-    // UNKNOWN / HANDSHAKE DATA AFTER READY
-    // ========================================================
-
-    if (ready) {
-
-      rxBuffer.splice(
-        0,
-        1
-      );
-
-
+    if (left < 8 || left < rxBuffer[pos+6] + 8) {
+      // A valid payload may itself contain a header. Wait until idle.
+      if (!expired) break;
+      pos++;
       continue;
     }
+    let size = rxBuffer[pos+6] + 8;
+    let sum = 0;
+    for (let j = 1; j < size; j++) sum += rxBuffer[pos+j];
+    if ((sum & 255) !== 0) {
+      pos++;
+      continue;
+    }
+    let frame = rxBuffer.slice(pos, pos + size);
+    pos += size;
+    processFrame(frame);
+  }
+  if (pos > 0) rxBuffer.splice(0, pos);
+}
 
-
-    rxBuffer = [];
-
-    return;
+function expireRx(now) {
+  if (rxBuffer.length && (now < rxAt || now - rxAt >= RX_IDLE)) {
+    processRxBuffer(true);
   }
 }
 
-
-// ============================================================
-// UART RECEIVE
-// ============================================================
-
-uart.recv(
-  function(data) {
-
-    print("");
-
-    print(
-      "RX CHUNK [" +
-      data.length +
-      "]: " +
-      dump(data)
-    );
-
-
-    // During handshake the packets are only displayed.
-
-    if (!ready) {
-      return;
-    }
-
-
-    for (
-      let i = 0;
-      i < data.length;
-      i++
-    ) {
-
-      rxBuffer.push(
-        data.at(i)
-      );
-    }
-
-
-    processRxBuffer();
+function receiveBytes(data) {
+  if (!ready) return;
+  let now = clockMs();
+  expireRx(now);
+  rxAt = now;
+  for (let i = 0; i < data.length; i++) {
+    rxBuffer.push(data.at(i));
+    if (rxBuffer.length >= RX_MAX) processRxBuffer(false);
   }
-);
+  processRxBuffer(false);
+}
+uart.recv(receiveBytes);
 
+function maintain() {
+  let now = clockMs();
+  expireRx(now);
+}
+Timer.set(250, true, maintain);
 
 // ============================================================
+
 // VIRTUAL POWER
 // ============================================================
 
@@ -2158,7 +1993,7 @@ if (vcTarget) {
 
 
 // ============================================================
-// VIRTUAL MODE - V7.9-review
+// VIRTUAL MODE - V7.10-review
 //
 // IMPORTANT:
 //
@@ -2204,7 +2039,7 @@ if (vcMode) {
 
       print("");
       print("########################################");
-      print("# V7.9-review MODE COMMAND");
+      print("# V7.10-review MODE COMMAND");
 
       print(
         "# MODE = " +
@@ -2548,7 +2383,7 @@ function sendHandshakeStep() {
 
                 print("");
                 print("########################################");
-                print("# TOSHIBA V7.9-review READY");
+                print("# TOSHIBA V7.10-review READY");
                 print("# UART 9600 8E1");
                 print("# TX = IO1");
                 print("# RX = IO2");
@@ -2927,7 +2762,7 @@ function startMainLoop() {
 
 print("");
 print("########################################");
-print("# TOSHIBA PILL V7.9-review");
+print("# TOSHIBA PILL V7.10-review");
 print("#");
 print("# IO1 = TX");
 print("# IO2 = RX");
