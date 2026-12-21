@@ -1,11 +1,9 @@
-# Release blockers and remaining risks
+# Open issues · V7.10-review
 
-- Conflicting connector diagram. Pin numbers, isolation and voltage references unresolved.
-- HS5 checksum exception. Startup ignores replies. ACK semantics unknown.
-- Power/fan state can be optimistic. No bounded verification. A delayed mode request may override newer input.
-- Corrupt lengths can consume valid traffic. No partial-frame timeout. Verbose logs and array copies require a long-run test.
-- D8 layout and units provisional. A zero delta can yield misleading zero watts. Retained values may be stale.
-- No automatic Discovery, offline notification or MQTT command interface.
-- Hardware, firmware, model coverage and source licensing remain unverified.
-
-See [audit](AUDIT_FI.md) for reproduction and acceptance criteria.
+- No physical verification of connector orientation, isolation, supply budget or converter. The drawings are conceptual.
+- HS5 is preserved. Startup checks byte counts but ignores handshake replies. No verified ACK mapping or request identifier. A delayed identical reply can look current.
+- One active verification. A newer input may cancel a previous check. Do not send control bursts. An ON already transmitted cannot be undone by cancelling delayed mode. Until a first readback the UI can show an unconfirmed default or request.
+- RX timeout is an idle threshold. A false header can delay recovery. Test sustained noise, MCU memory and callback latency on the target.
+- D8 values and E4/E5 labels need measurement. number:203 holds the previous estimate even if stale. Use power_status and an independent expiry. Without synchronized local time a day boundary can be missed. Without uptime, wall jumps cannot be independently detected.
+- MQTT is optional, QoS 0, non-retained. No offline will from the script, delivery guarantee or automatic Discovery. Use a new prefix when migrating.
+- Licensing and source attribution remain open. No model compatibility claims.

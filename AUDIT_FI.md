@@ -1,3 +1,5 @@
+> Historiallinen V7.9-raportti. Uuden version tiedot ovat tiedostoissa [PROTOCOL.md](PROTOCOL.md) ja [TEST_RESULTS.md](TEST_RESULTS.md). Alkuperäinen liitekuva ei ole docs-kansion periaatekaavio.
+
 # Toshiba CN22 ja The Pill | Tekninen tarkastus 21.12.2026
 
 **Kokeiluversio tekniseen arviointiin.** Kytkentäkuva on jätetty pois ristiriitojen vuoksi. Mallikohtainen testaus ja lähteiden lisenssiselvitys ovat kesken. Rivinumerot koskevat alkuperäistä V7.9:ää. Tavujen numerointi alkaa nollasta.

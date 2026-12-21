@@ -1,14 +1,14 @@
-# Toshiba CN22 · The Pill by Shelly
+# Toshiba CN22 · The Pill by Shelly · V7.10-review
 
-**Engineering review only. No verified model or approved wiring diagram.** Do not connect equipment using the original drawing. The script transmits during startup. Changing mode can start the unit even when its state is unknown.
+[Suomeksi](README_FI.md) · [Project](PROJECT.md) · [Protocol](PROTOCOL.md) · [Test results](TEST_RESULTS.md) · [Known issues](KNOWN_ISSUES.md)
 
-[Suomeksi](README_FI.md) · [Audit in Finnish](AUDIT_FI.md) · [Changes](CHANGELOG.md) · [Open issues](KNOWN_ISSUES.md) · [Model evidence](MODELS.md) · [Licensing](LICENSE_PROPOSAL.md)
+**Experimental bench build. No verified Toshiba model or approved pinout.** The controller transmits at startup. Selecting a mode can start a confirmed-off unit. With unknown or stale power the request is skipped and power is queried. Wait for fresh state before trying again.
 
-This V7.9 review build uses UART 0 at 9600 8E1. Virtual components control power, target, mode and fan. MQTT publishes telemetry only. E4/E5 field names and D8 energy units are provisional. Power is estimated over a sample interval. No COP calculation is included.
+1. Review the [conceptual drawing](docs/wiring-diagram-en.svg) and [wiring precautions](WIRING_FI.md). A qualified technician must confirm isolation, supply capability, converter design and physical pinout. No second USB supply. The assumed converter generates its own 3.3 V reference.
+2. Select UART 0, 9600 8E1. With the controller stopped run [installer 1](01_create_components.js), then [installer 2](02_create_components.js). Check [nine components](SETUP.md). Keep installer autostart off.
+3. Test [toshiba.js](toshiba.js) on an isolated bench. Wait for readback after each command. A newer request may cancel verification. The controller does not retry SET. MQTT is optional and off by default. Choose a fresh prefix before enabling.
+4. Run `node test.cjs` and `node review.cjs`. These simulations do not validate firmware or hardware. E4/E5 labels and D8 Wh are provisional. Power is an interval estimate. A stale numeric value can remain visible.
 
-1. Review [signal routing](WIRING_FI.md) with a qualified technician. Confirm isolation, connector orientation, voltage references and serial mode before testing. IO1 sends to AC RX. IO2 receives from AC TX.
-2. On an isolated bench, run [setup 1](01_create_components.js), then [setup 2](02_create_components.js). Check all nine [components](SETUP.md). MQTT is off by default. Keep automatic startup off.
-3. Load [toshiba.js](toshiba.js) into Shelly Scripts. Capture startup and readbacks before checking one control at a time. Stop if state diverges. Verify MQTT freshness independently.
-4. Record exact indoor/outdoor models and firmware. Run the offline regression checks with Node.js using `node test.cjs`. They do not operate hardware.
+![Conceptual harness](docs/wiring-diagram-en.png)
 
-For Shelly support: please confirm UART pin voltage limits, the accessory supply rating, firmware requirements, binary receive semantics and available script memory. No permission to redistribute is implied.
+[Models](MODELS.md) · [Changes](CHANGELOG.md) · [Licensing status](LICENSE_PROPOSAL.md) · [Historical audit](AUDIT_FI.md)

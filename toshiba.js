@@ -1,5 +1,5 @@
 // ============================================================
-// TOSHIBA PILL V7.9-review
+// TOSHIBA PILL V7.10-review
 //
 // V7.5 FRAME LENGTH FIX
 // + ENERGY_DAILY 0xD8
@@ -28,7 +28,6 @@
 //
 // ============================================================
 
-
 // ============================================================
 // UART
 // ============================================================
@@ -40,7 +39,6 @@ uart.configure({
   baud: 9600,
   format: "8E1"
 });
-
 
 // ============================================================
 // VIRTUAL COMPONENTS
@@ -55,7 +53,6 @@ let vcFanRPM  = Virtual.getHandle("number:204");
 let vcTD      = Virtual.getHandle("number:205");
 let vcMode    = Virtual.getHandle("enum:200");
 let vcFan     = Virtual.getHandle("enum:201");
-
 
 // ============================================================
 // COMMANDS
@@ -73,11 +70,11 @@ let CMD_ENERGY  = 0xD8;
 let CMD_IDU     = 0xE4;
 let CMD_ODU     = 0xE5;
 
-
 // ============================================================
 // STATE
 // ============================================================
 
+let DEBUG = false;
 let ready = false;
 
 let lastPower  = null;
@@ -85,50 +82,51 @@ let lastTarget = null;
 let lastMode   = null;
 let lastFan    = null;
 
-let pendingVerify = 0;
-let pendingModeVerify = null;
-
-
+let pending = null;
+let delayedMode = null;
+let powerAt = null;
+let syncing = false;
 // ============================================================
+
 // ENERGY STATE
 // ============================================================
 
 let lastTotalEnergy = null;
 let lastEnergyTime = 0;
 
-
 // ============================================================
-// MQTT TELEMETRY - V7.9-review
+// MQTT TELEMETRY - V7.10-review
 // ============================================================
 
 // Set true when MQTT telemetry is needed.
 let MQTT_ENABLED = false;
 let MQTT_BASE = "toshiba/unit_01";
 
+// Publish fresh samples only. Never replay a previous session on reconnect.
 function mqttPublish(name, value) {
   if (!MQTT_ENABLED || typeof MQTT === "undefined") return false;
-  if (!MQTT.isConnected()) return false;
-  return MQTT.publish(MQTT_BASE + "/" + name, String(value), 0, true);
+  try {
+    if (!MQTT.isConnected()) return false;
+    return MQTT.publish(MQTT_BASE + "/" + name, String(value), 0, false);
+  } catch (e) {
+    return false;
+  }
 }
-
+function connectTelemetry() {
+  mqttPublish("status", "waiting");
+  mqttPublish("power_status", "unknown");
+}
 if (MQTT_ENABLED && typeof MQTT !== "undefined") {
-MQTT.setConnectHandler(function() {
-  print("MQTT CONNECTED - TOSHIBA TELEMETRY READY");
-  mqttPublish("status", "online");
-});
-
-MQTT.setDisconnectHandler(function() {
-  print("MQTT DISCONNECTED");
-});
+  MQTT.setConnectHandler(connectTelemetry);
+  MQTT.setDisconnectHandler(function() { print("MQTT disconnected"); });
+  if (MQTT.isConnected()) connectTelemetry();
 }
-
-
 // ============================================================
+
 // RX STREAM BUFFER
 // ============================================================
 
 let rxBuffer = [];
-
 
 // ============================================================
 // HELPERS
@@ -145,7 +143,6 @@ function hex2(v) {
   return s;
 }
 
-
 function signed8(v) {
 
   if (v > 127) {
@@ -154,7 +151,6 @@ function signed8(v) {
 
   return v;
 }
-
 
 function dump(data) {
 
@@ -172,25 +168,6 @@ function dump(data) {
   return s;
 }
 
-
-function dumpArray(a) {
-
-  let s = "";
-
-  for (let i = 0; i < a.length; i++) {
-
-    if (i > 0) {
-      s += " ";
-    }
-
-    s += hex2(a[i]);
-  }
-
-  return s;
-}
-
-
-// ============================================================
 // EVENT VALUE
 // ============================================================
 
@@ -227,7 +204,6 @@ function eventValue(ev) {
   return null;
 }
 
-
 // ============================================================
 // CHECKSUM
 // ============================================================
@@ -246,7 +222,6 @@ function checksum(a) {
   ) & 0xFF;
 }
 
-
 // ============================================================
 // ARRAY -> BINARY STRING
 // ============================================================
@@ -262,7 +237,6 @@ function bytesToString(a) {
   return s;
 }
 
-
 // ============================================================
 // VC UPDATE
 // ============================================================
@@ -276,34 +250,8 @@ function updateVC(handle, value) {
   handle.setValue(value);
 }
 
-
-// ============================================================
-// RAW SEND
 // ============================================================
 
-function sendRaw(data, name) {
-
-  print("");
-
-  print(
-    "TX " +
-    name +
-    ": " +
-    dump(data)
-  );
-
-  let sent = uart.send(data);
-
-  print(
-    "TX RESULT = " +
-    sent +
-    "/" +
-    data.length
-  );
-}
-
-
-// ============================================================
 // SET COMMAND
 // ============================================================
 
@@ -318,7 +266,6 @@ function sendCommand(cmd, value, name) {
 
     return false;
   }
-
 
   if (
     value === null ||
@@ -335,9 +282,7 @@ function sendCommand(cmd, value, name) {
     return false;
   }
 
-
   value = Math.round(value);
-
 
   if (value < 0 || value > 255) {
 
@@ -348,7 +293,6 @@ function sendCommand(cmd, value, name) {
 
     return false;
   }
-
 
   let a = [
     0x02,
@@ -371,7 +315,6 @@ function sendCommand(cmd, value, name) {
 
   let packet = bytesToString(a);
 
-
   print("");
   print("========================================");
 
@@ -389,12 +332,11 @@ function sendCommand(cmd, value, name) {
 
   print(
     "PACKET = " +
-    dump(packet)
+    (DEBUG ? dump(packet) : "[binary]")
   );
 
-
-  let sent = uart.send(packet);
-
+  let sent = 0;
+  try { sent = uart.send(packet); } catch (e) { return false; }
 
   print(
     "UART RETURN = " +
@@ -405,10 +347,8 @@ function sendCommand(cmd, value, name) {
 
   print("========================================");
 
-
   return sent === packet.length;
 }
-
 
 // ============================================================
 // REQUEST DATA
@@ -419,7 +359,6 @@ function requestData(cmd, name) {
   if (!ready) {
     return;
   }
-
 
   let a = [
     0x02,
@@ -441,19 +380,17 @@ function requestData(cmd, name) {
 
   let packet = bytesToString(a);
 
-
   print("");
 
   print(
     "REQUEST " +
     name +
     ": " +
-    dump(packet)
+    (DEBUG ? dump(packet) : "[binary]")
   );
 
-
-  let sent = uart.send(packet);
-
+  let sent = 0;
+  try { sent = uart.send(packet); } catch (e) { return false; }
 
   print(
     "REQUEST TX = " +
@@ -461,8 +398,8 @@ function requestData(cmd, name) {
     "/" +
     packet.length
   );
+  return sent === packet.length;
 }
-
 
 // ============================================================
 // ENERGY DAILY
@@ -477,266 +414,73 @@ function requestData(cmd, name) {
 //
 // ============================================================
 
-function parseEnergy(frame) {
-
-  if (
-    
-    frame.length !== 70
-  ) {
-
-    print(
-      "ENERGY INVALID LENGTH = " +
-      frame.length
-    );
-
-    return;
+// D8 is a candidate daily Wh counter. Keep the baseline across equal readings.
+let energySeen = null;
+let energyWall = 0;
+let energyLocal = null;
+let powerStatus = "unknown";
+let POWER_MAX_AGE = 150000;
+function setPowerStatus(state) {
+  if (state !== powerStatus) {
+    powerStatus = state;
+    mqttPublish("power_status", state);
+    print("Estimated mean power: " + state);
   }
-
-
-  if (frame[14] !== CMD_ENERGY) {
-
-    print(
-      "ENERGY SENSOR MISMATCH = 0x" +
-      hex2(frame[14])
-    );
-
-    return;
+}
+function expirePower(now) {
+  if (energySeen === null) return;
+  if (now < energySeen || now - energySeen > POWER_MAX_AGE) {
+    lastTotalEnergy = null;
+    energySeen = null;
+    setPowerStatus("stale");
+  } else if (now - lastEnergyTime > POWER_MAX_AGE) {
+    setPowerStatus("stale");
   }
-
-
-  print("");
-  print("########################################");
-  print("# ENERGY_DAILY 0xD8");
-  print("########################################");
-
-
-  let totalEnergy = 0;
-
-
-  for (let i = 0; i < 24; i++) {
-
-    let pos =
-      21 +
-      (i * 2);
-
-
-    let hourWh =
-      frame[pos] +
-      (
-        frame[pos + 1] *
-        256
-      );
-
-
-    totalEnergy +=
-      hourWh;
-
-
-    if (hourWh > 0) {
-
-      print(
-        "HOUR " +
-        i +
-        " = " +
-        hourWh +
-        " Wh"
-      );
-    }
-  }
-
-
-  print("----------------------------------------");
-
-  print(
-    "DAILY ENERGY = " +
-    totalEnergy +
-    " Wh"
-  );
-
-
-  let now =
-    Date.now();
-
-
-  // ==========================================================
-  // FIRST SAMPLE
-  // ==========================================================
-
-  if (
-    lastTotalEnergy === null ||
-    lastEnergyTime === 0
-  ) {
-
-    lastTotalEnergy =
-      totalEnergy;
-
-    lastEnergyTime =
-      now;
-
-
-    print(
-      "ENERGY BASELINE SAVED"
-    );
-
-    print(
-      "WAITING NEXT D8 SAMPLE FOR POWER"
-    );
-
-    mqttPublish(
-      "energy_today_wh",
-      totalEnergy
-    );
-
-    print(
-      "########################################"
-    );
-
-    return;
-  }
-
-
-  // ==========================================================
-  // NEW DAY / COUNTER RESET
-  // ==========================================================
-
-  if (
-    totalEnergy <
-    lastTotalEnergy
-  ) {
-
-    print(
-      "ENERGY COUNTER RESET / NEW DAY"
-    );
-
-
-    lastTotalEnergy =
-      totalEnergy;
-
-    lastEnergyTime =
-      now;
-
-
-    mqttPublish(
-      "energy_today_wh",
-      totalEnergy
-    );
-
-    return;
-  }
-  // ==========================================================
-  // POWER ESTIMATE
-  // ==========================================================
-
-  let energyDelta =
-    totalEnergy -
-    lastTotalEnergy;
-
-
-  let timeDelta =
-    now -
-    lastEnergyTime;
-
-
-  print(
-    "ENERGY DELTA = " +
-    energyDelta +
-    " Wh"
-  );
-
-
-  print(
-    "TIME DELTA = " +
-    (
-      timeDelta /
-      1000
-    ) +
-    " s"
-  );
-
-
-  if (
-    energyDelta > 0 &&
-    timeDelta > 0
-  ) {
-
-    let wattage =
-      energyDelta *
-      3600000 /
-      timeDelta;
-
-
-    wattage =
-      Math.round(
-        wattage
-      );
-
-
-    print("***************************************");
-
-    print(
-      "ARVIOITU KESKITEHO = " +
-      wattage +
-      " W"
-    );
-
-    print("***************************************");
-
-
-    updateVC(
-      vcPowerW,
-      wattage
-    );
-
-    mqttPublish(
-      "power_estimate_w",
-      wattage
-    );
-
-    mqttPublish(
-      "energy_today_wh",
-      totalEnergy
-    );
-
-  } else if (
-    energyDelta === 0
-  ) {
-
-    print("***************************************");
-    print("ARVIOITU KESKITEHO = 0 W");
-    print("***************************************");
-
-
-    updateVC(
-      vcPowerW,
-      0
-    );
-
-    mqttPublish(
-      "power_estimate_w",
-      0
-    );
-
-    mqttPublish(
-      "energy_today_wh",
-      totalEnergy
-    );
-  }
-
-
-  lastTotalEnergy =
-    totalEnergy;
-
-  lastEnergyTime =
-    now;
-
-
-  print(
-    "########################################"
-  );
 }
 
+function parseEnergy(frame) {
+  if (frame.length !== 70 || frame[14] !== CMD_ENERGY) return;
+  let total = 0;
+  for (let i = 21; i <= 67; i += 2) total += frame[i] + 256 * frame[i+1];
+  let now = clockMs();
+  let wall = Date.now();
+  let local = null;
+  if (typeof Shelly !== "undefined" && typeof Shelly.getComponentStatus === "function") {
+    let sys = Shelly.getComponentStatus("sys");
+    if (sys && sys.time) local = sys.time;
+  }
+  expirePower(now);
+  let reset = lastTotalEnergy === null || total < lastTotalEnergy ||
+    (local !== null && energyLocal !== null && local < energyLocal) ||
+    (energySeen !== null && Math.abs(wall - energyWall - (now - energySeen)) > 5000);
+  energySeen = now;
+  energyWall = wall;
+  energyLocal = local;
+  mqttPublish("energy_today_wh", total);
+  let elapsed = now - lastEnergyTime;
+  if (reset || elapsed <= 0 || elapsed > 600000) {
+    setPowerStatus("unknown");
+  } else if (total === lastTotalEnergy) {
+    // No resolution yet. Keep the preceding estimate only until expiry.
+    return;
+  } else {
+    if (elapsed < 30000) return;
+    let watts = Math.round((total - lastTotalEnergy) * 3600000 / elapsed);
+    if (watts > 0 && watts <= 100000) {
+      updateVC(vcPowerW, watts);
+      mqttPublish("power_estimate_w", watts);
+      powerStatus = "estimated";
+      mqttPublish("power_status", powerStatus);
+    } else {
+      setPowerStatus("unknown");
+    }
+  }
+  lastTotalEnergy = total;
+  lastEnergyTime = now;
+}
 
 // ============================================================
+
 // MODE VALUE
 // ============================================================
 
@@ -765,48 +509,10 @@ function modeValue(mode) {
   return null;
 }
 
-
 // ============================================================
 // SEND MODE ONLY
 // ============================================================
 
-function sendModeOnly(mode) {
-
-  let value =
-    modeValue(mode);
-
-
-  if (value === null) {
-
-    print(
-      "UNKNOWN MODE = " +
-      mode
-    );
-
-    return;
-  }
-
-
-  if (
-    sendCommand(
-      CMD_MODE,
-      value,
-      "MODE " + mode
-    )
-  ) {
-
-    pendingModeVerify =
-      mode;
-
-
-    print(
-      "MODE TX OK - B0 VERIFY WILL FOLLOW"
-    );
-  }
-}
-
-
-// ============================================================
 // MODE DECODE
 // ============================================================
 
@@ -834,7 +540,6 @@ function decodeMode(value) {
 
   return null;
 }
-
 
 // ============================================================
 // FAN DECODE
@@ -865,7 +570,6 @@ function decodeFan(value) {
   return null;
 }
 
-
 // ============================================================
 // READBACK PARSER
 //
@@ -881,289 +585,43 @@ function decodeFan(value) {
 // ============================================================
 
 function parseReadback(frame) {
-
-  if (frame.length !== 17) {
-    return;
-  }
-
-
-  let sensor =
-    frame[14];
-
-
-  let value =
-    frame[15];
-
-
-  print("");
-  print("========================================");
-
-  print(
-    "READBACK SENSOR = 0x" +
-    hex2(sensor)
-  );
-
-  print(
-    "READBACK VALUE  = 0x" +
-    hex2(value) +
-    " / " +
-    value
-  );
-
-
-  // ==========================================================
-  // POWER
-  // ==========================================================
-
+  if (frame.length !== 17) return;
+  let sensor = frame[14];
+  let value = frame[15];
   if (sensor === CMD_POWER) {
-
-    if (value === 48) {
-
-      lastPower =
-        true;
-
-
-      print(
-        "POWER READBACK = ON"
-      );
-
-
-      updateVC(
-        vcPower,
-        true
-      );
-
-      mqttPublish(
-        "power",
-        "ON"
-      );
-
-    } else if (
-      value === 49
-    ) {
-
-      lastPower =
-        false;
-
-
-      print(
-        "POWER READBACK = OFF"
-      );
-
-
-      updateVC(
-        vcPower,
-        false
-      );
-
-      mqttPublish(
-        "power",
-        "OFF"
-      );
-    }
-
-
-    print(
-      "========================================"
-    );
-
+    if (value !== 48 && value !== 49) return;
+    lastPower = value === 48;
+    powerAt = clockMs();
+    if (!lastPower && delayedMode !== null && pending === null) cancelControl("power off");
+    confirm(sensor, lastPower);
+    mqttPublish("status", "online");
+    mqttPublish("power", lastPower ? "ON" : "OFF");
     return;
   }
-
-
-  // ==========================================================
-  // MODE
-  // ==========================================================
-
   if (sensor === CMD_MODE) {
-
-    let mode =
-      decodeMode(value);
-
-
-    if (mode !== null) {
-
-      lastMode =
-        mode;
-
-
-      print(
-        "MODE READBACK = " +
-        mode
-      );
-
-
-      updateVC(
-        vcMode,
-        mode
-      );
-
-      mqttPublish(
-        "mode",
-        mode
-      );
-
-
-      if (
-        pendingModeVerify !== null
-      ) {
-
-        if (
-          pendingModeVerify === mode
-        ) {
-
-          print(
-            "MODE VERIFY = OK (" +
-            mode +
-            ")"
-          );
-
-        } else {
-
-          print(
-            "!!! MODE VERIFY FAILED"
-          );
-
-          print(
-            "REQUESTED = " +
-            pendingModeVerify
-          );
-
-          print(
-            "READBACK  = " +
-            mode
-          );
-        }
-
-
-        pendingModeVerify =
-          null;
-      }
-    }
-
-
-    print(
-      "========================================"
-    );
-
+    let mode = decodeMode(value);
+    if (mode === null) return;
+    lastMode = mode;
+    confirm(sensor, mode);
+    mqttPublish("mode", mode);
     return;
   }
-
-
-  // ==========================================================
-  // TARGET
-  // ==========================================================
-
   if (sensor === CMD_TARGET) {
-
-    lastTarget =
-      value;
-
-
-    print(
-      "TARGET READBACK = " +
-      value +
-      " C"
-    );
-
-
-    updateVC(
-      vcTarget,
-      value
-    );
-
-    mqttPublish(
-      "target_c",
-      value
-    );
-
-
-    if (
-      pendingVerify !== 0
-    ) {
-
-      if (
-        pendingVerify === value
-      ) {
-
-        print(
-          "TARGET VERIFY = OK"
-        );
-
-      } else {
-
-        print(
-          "!!! TARGET VERIFY FAILED"
-        );
-
-        print(
-          "REQUESTED = " +
-          pendingVerify
-        );
-
-        print(
-          "READBACK  = " +
-          value
-        );
-      }
-
-
-      pendingVerify =
-        0;
-    }
-
-
-    print(
-      "========================================"
-    );
-
+    if (value < 16 || value > 30) return;
+    lastTarget = value;
+    confirm(sensor, value);
+    mqttPublish("target_c", value);
     return;
   }
-
-
-  // ==========================================================
-  // FAN
-  // ==========================================================
-
   if (sensor === CMD_FAN) {
-
-    let fan =
-      decodeFan(value);
-
-
-    if (fan !== null) {
-
-      lastFan =
-        fan;
-
-
-      print(
-        "FAN READBACK = " +
-        fan
-      );
-
-
-      updateVC(
-        vcFan,
-        fan
-      );
-
-      mqttPublish(
-        "fan_mode",
-        fan
-      );
-    }
-
-
-    print(
-      "========================================"
-    );
-
+    let fan = decodeFan(value);
+    if (fan === null) return;
+    lastFan = fan;
+    confirm(sensor, fan);
+    mqttPublish("fan_mode", fan);
     return;
   }
 
-
-  // ==========================================================
   // ROOM
   // ==========================================================
 
@@ -1178,17 +636,14 @@ function parseReadback(frame) {
       return;
     }
 
-
     let temp =
       signed8(value);
-
 
     print(
       "ROOM = " +
       temp +
       " C"
     );
-
 
     updateVC(
       vcRoom,
@@ -1200,14 +655,12 @@ function parseReadback(frame) {
       temp
     );
 
-
     print(
       "========================================"
     );
 
     return;
   }
-
 
   // ==========================================================
   // OUTDOOR
@@ -1224,17 +677,14 @@ function parseReadback(frame) {
       return;
     }
 
-
     let temp =
       signed8(value);
-
 
     print(
       "OUTDOOR = " +
       temp +
       " C"
     );
-
 
     updateVC(
       vcOutdoor,
@@ -1246,14 +696,12 @@ function parseReadback(frame) {
       temp
     );
 
-
     print(
       "========================================"
     );
 
     return;
   }
-
 
   print(
     "UNKNOWN READBACK SENSOR"
@@ -1263,7 +711,6 @@ function parseReadback(frame) {
     "========================================"
   );
 }
-
 
 // ============================================================
 // 16-byte response: final byte is checksum. Status unknown.
@@ -1291,29 +738,23 @@ function parseIDU(frame, dataOffset) {
     return;
   }
 
-
   let tc =
     frame[dataOffset];
-
 
   let tcj =
     frame[dataOffset + 1];
 
-
   let fan =
     frame[dataOffset + 2];
-
 
   print("");
   print("----------------------------------------");
   print("IDU STATUS E4");
 
-
   if (tc !== 127) {
 
     let tcValue =
       signed8(tc);
-
 
     print(
       "TC = " +
@@ -1321,19 +762,16 @@ function parseIDU(frame, dataOffset) {
       " C"
     );
 
-
     mqttPublish(
       "tc_c",
       tcValue
     );
   }
 
-
   if (tcj !== 127) {
 
     let tcjValue =
       signed8(tcj);
-
 
     print(
       "TCJ = " +
@@ -1341,35 +779,29 @@ function parseIDU(frame, dataOffset) {
       " C"
     );
 
-
     mqttPublish(
       "tcj_c",
       tcjValue
     );
   }
 
-
   print(
     "FAN RAW = " +
     fan
   );
-
 
   updateVC(
     vcFanRPM,
     fan
   );
 
-
   mqttPublish(
     "fan_raw",
     fan
   );
 
-
   print("----------------------------------------");
 }
-
 
 // ============================================================
 // ODU STATUS E5
@@ -1389,7 +821,6 @@ function parseODU(frame, dataOffset) {
     return;
   }
 
-
   let td =
     frame[dataOffset];
 
@@ -1405,11 +836,9 @@ function parseODU(frame, dataOffset) {
   let iac =
     frame[dataOffset + 6];
 
-
   print("");
   print("----------------------------------------");
   print("ODU STATUS E5");
-
 
   // ==========================================================
   // TD
@@ -1420,26 +849,22 @@ function parseODU(frame, dataOffset) {
     let t =
       signed8(td);
 
-
     print(
       "TD = " +
       t +
       " C"
     );
 
-
     updateVC(
       vcTD,
       t
     );
-
 
     mqttPublish(
       "td_c",
       t
     );
   }
-
 
   // ==========================================================
   // TS
@@ -1450,20 +875,17 @@ function parseODU(frame, dataOffset) {
     let tsValue =
       signed8(ts);
 
-
     print(
       "TS = " +
       tsValue +
       " C"
     );
 
-
     mqttPublish(
       "ts_c",
       tsValue
     );
   }
-
 
   // ==========================================================
   // TE
@@ -1474,20 +896,17 @@ function parseODU(frame, dataOffset) {
     let teValue =
       signed8(te);
 
-
     print(
       "TE = " +
       teValue +
       " C"
     );
 
-
     mqttPublish(
       "te_c",
       teValue
     );
   }
-
 
   // ==========================================================
   // LOAD
@@ -1498,7 +917,6 @@ function parseODU(frame, dataOffset) {
     print("LOAD RAW = " + load);
     mqttPublish("load_raw", load);
   }
-
 
   // ==========================================================
   // IAC
@@ -1511,13 +929,11 @@ function parseODU(frame, dataOffset) {
       iac
     );
 
-
     mqttPublish(
       "iac_raw",
       iac
     );
   }
-
 
   print("----------------------------------------");
 }
@@ -1527,17 +943,6 @@ function parseODU(frame, dataOffset) {
 
 function processFrame(frame) {
 
-  print("");
-
-  print(
-    "FRAME [" +
-    frame.length +
-    "]: " +
-    dumpArray(frame)
-  );
-
-
-  // ==========================================================
   // ENERGY DAILY
   // ==========================================================
 
@@ -1553,7 +958,6 @@ function processFrame(frame) {
     return;
   }
 
-
   // ==========================================================
   // SET ACK
   // ==========================================================
@@ -1568,7 +972,6 @@ function processFrame(frame) {
 
     return;
   }
-
 
   // ==========================================================
   // 17 BYTE READBACK
@@ -1589,7 +992,6 @@ function processFrame(frame) {
     return;
   }
 
-
   // ==========================================================
   // 15 BYTE BROADCAST
   // ==========================================================
@@ -1606,7 +1008,6 @@ function processFrame(frame) {
     let value =
       frame[13];
 
-
     if (
       sensor === CMD_ROOM &&
       value !== 127
@@ -1615,26 +1016,22 @@ function processFrame(frame) {
       let temp =
         signed8(value);
 
-
       print(
         "BROADCAST ROOM = " +
         temp +
         " C"
       );
 
-
       updateVC(
         vcRoom,
         temp
       );
-
 
       mqttPublish(
         "room_c",
         temp
       );
     }
-
 
     if (
       sensor === CMD_OUTDOOR &&
@@ -1644,19 +1041,16 @@ function processFrame(frame) {
       let temp =
         signed8(value);
 
-
       print(
         "BROADCAST OUTDOOR = " +
         temp +
         " C"
       );
 
-
       updateVC(
         vcOutdoor,
         temp
       );
-
 
       mqttPublish(
         "outdoor_c",
@@ -1664,10 +1058,8 @@ function processFrame(frame) {
       );
     }
 
-
     return;
   }
-
 
   // ==========================================================
   // E4 IDU
@@ -1686,7 +1078,6 @@ function processFrame(frame) {
     return;
   }
 
-
   // ==========================================================
   // E5 ODU
   // ==========================================================
@@ -1704,757 +1095,230 @@ function processFrame(frame) {
     return;
   }
 
-
   print(
     "UNHANDLED FRAME LENGTH = " +
     frame.length
   );
 }
 
-
 // ============================================================
-// RX STREAM PARSER
-//
-// IMPORTANT:
-//
-// Toshiba source calculates:
-//
-// last_index = 6 + byte[6] + 1
-//
-// Therefore actual NUMBER OF BYTES is:
-//
-// byte[6] + 8
-//
-// Examples:
-//
-// 0x07 + 8 = 15
-// 0x08 + 8 = 16
-// 0x09 + 8 = 17
-// 0x0E + 8 = 22
-// 0x3E + 8 = 70
-//
-// ============================================================
+// One byte of length plus eight envelope bytes. Never buffer a full chunk.
+let RX_MAX = 263;
+let RX_IDLE = 1000;
+let rxAt = 0;
+function clockMs() {
+  if (typeof Shelly !== "undefined" && typeof Shelly.getUptimeMs === "function") {
+    return Shelly.getUptimeMs();
+  }
+  return Date.now();
+}
 
-function processRxBuffer() {
-
-  while (
-    rxBuffer.length >= 8
-  ) {
-
-
-    // ========================================================
-    // FIND START BYTE
-    // ========================================================
-
-    while (
-      rxBuffer.length > 0 &&
-      rxBuffer[0] !== 0x02
-    ) {
-
-      rxBuffer.splice(
-        0,
-        1
-      );
+function processRxBuffer(expired) {
+  let pos = 0;
+  let end = rxBuffer.length;
+  while (pos < end) {
+    let left = end - pos;
+    if (rxBuffer[pos] !== 2 ||
+        (left > 1 && rxBuffer[pos+1] !== 0) ||
+        (left > 2 && rxBuffer[pos+2] !== 3)) {
+      pos++;
+      continue;
     }
+    if (left < 8 || left < rxBuffer[pos+6] + 8) {
+      // A valid payload may itself contain a header. Wait until idle.
+      if (!expired) break;
+      pos++;
+      continue;
+    }
+    let size = rxBuffer[pos+6] + 8;
+    let sum = 0;
+    for (let j = 1; j < size; j++) sum += rxBuffer[pos+j];
+    if ((sum & 255) !== 0) {
+      pos++;
+      continue;
+    }
+    let frame = rxBuffer.slice(pos, pos + size);
+    pos += size;
+    processFrame(frame);
+  }
+  if (pos > 0) rxBuffer.splice(0, pos);
+}
 
+function expireRx(now) {
+  if (rxBuffer.length && (now < rxAt || now - rxAt >= RX_IDLE)) {
+    processRxBuffer(true);
+  }
+}
 
-    if (
-      rxBuffer.length < 8
-    ) {
+function receiveBytes(data) {
+  if (!ready) return;
+  let now = clockMs();
+  expireRx(now);
+  rxAt = now;
+  for (let i = 0; i < data.length; i++) {
+    rxBuffer.push(data.at(i));
+    if (rxBuffer.length >= RX_MAX) processRxBuffer(false);
+  }
+  processRxBuffer(false);
+}
 
+function maintain() {
+  let now = clockMs();
+  expireRx(now);
+  expirePower(now);
+  checkControl(now);
+}
+
+// ============================================================
+
+// Only a decoded readback can change confirmed state. One outstanding
+// transaction, no automatic SET retries, newest user intent supersedes it.
+function confirmed(cmd) {
+  if (cmd === CMD_POWER) return lastPower;
+  if (cmd === CMD_MODE) return lastMode;
+  if (cmd === CMD_FAN) return lastFan;
+  return lastTarget;
+}
+function controlVC(cmd) {
+  if (cmd === CMD_POWER) return vcPower;
+  if (cmd === CMD_MODE) return vcMode;
+  if (cmd === CMD_FAN) return vcFan;
+  return vcTarget;
+}
+function syncControl(cmd) {
+  let value = confirmed(cmd);
+  let vc = controlVC(cmd);
+  if (!vc || value === null || vc.getValue() === value) return;
+  syncing = true;
+  try { vc.setValue(value); } finally { syncing = false; }
+}
+function cancelControl(reason) {
+  let old = pending;
+  pending = null;
+  if (delayedMode !== null) {
+    delayedMode = null;
+    syncControl(CMD_MODE);
+  }
+  if (old !== null) {
+    if (old.cmd === CMD_POWER && reason !== "readback mismatch") powerAt = null;
+    print("Control " + old.cmd + ": " + reason);
+    syncControl(old.cmd);
+  }
+}
+function confirm(cmd, value) {
+  let now = clockMs();
+  if (pending !== null && pending.cmd === cmd) {
+    if (now >= pending.until || now < pending.start) {
+      cancelControl("timeout");
+    } else if (pending.queried) {
+      if (pending.want !== value) {
+        cancelControl("readback mismatch");
+      } else {
+        print("Verified " + cmd);
+        pending = null;
+      }
+    }
+  }
+  syncControl(cmd);
+}
+function startSet(cmd, raw, want) {
+  let now = clockMs();
+  if (!sendCommand(cmd, raw, "control")) {
+    if (cmd === CMD_POWER) powerAt = null;
+    print("Incomplete SET " + cmd);
+    syncControl(cmd);
+    return false;
+  }
+  pending = {cmd:cmd, want:want, start:now, until:now+5000, queried:false};
+  return true;
+}
+function checkControl(now) {
+  if (pending !== null) {
+    if (now < pending.start || now >= pending.until) {
+      cancelControl("timeout");
       return;
     }
-
-
-    // ========================================================
-    // NORMAL TOSHIBA FRAME
-    // ========================================================
-
-    if (
-      rxBuffer[1] === 0x00 &&
-      rxBuffer[2] === 0x03
-    ) {
-
-      // Correct total byte count = byte[6] + 8.
-
-      let frameLength =
-        rxBuffer[6] + 8;
-
-
-      if (
-        frameLength < 8 ||
-        frameLength > 300
-      ) {
-
-        print(
-          "RX INVALID LENGTH = " +
-          frameLength
-        );
-
-
-        rxBuffer.splice(
-          0,
-          1
-        );
-
-
-        continue;
-      }
-
-
-      if (
-        rxBuffer.length <
-        frameLength
-      ) {
-
+    if (!pending.queried && now - pending.start >= 500) {
+      if (!requestData(pending.cmd, "verify")) {
+        cancelControl("incomplete GET");
         return;
       }
-
-
-      let frame =
-        rxBuffer.splice(
-          0,
-          frameLength
-        );
-
-
-      // ======================================================
-      // CHECKSUM
-      // ======================================================
-
-      let withoutChecksum =
-        frame.slice(
-          0,
-          frame.length - 1
-        );
-
-
-      let expected =
-        checksum(
-          withoutChecksum
-        );
-
-
-      let received =
-        frame[
-          frame.length - 1
-        ];
-
-
-      if (
-        expected !== received
-      ) {
-
-        print("");
-        print(
-          "!!! RX CHECKSUM ERROR !!!"
-        );
-
-
-        print(
-          "EXPECTED = 0x" +
-          hex2(expected)
-        );
-
-
-        print(
-          "RECEIVED = 0x" +
-          hex2(received)
-        );
-
-
-        print(
-          "FRAME = " +
-          dumpArray(frame)
-        );
-
-
-        continue;
-      }
-
-
-      processFrame(
-        frame
-      );
-
-
-      continue;
+      pending.queried = true;
     }
-
-
-    // ========================================================
-    // UNKNOWN / HANDSHAKE DATA AFTER READY
-    // ========================================================
-
-    if (ready) {
-
-      rxBuffer.splice(
-        0,
-        1
-      );
-
-
-      continue;
-    }
-
-
-    rxBuffer = [];
-
+  }
+  if (delayedMode === null) return;
+  if (now >= delayedMode.until || now < delayedMode.start) {
+    cancelControl("mode expired");
     return;
   }
+  if (pending !== null || now - delayedMode.start < 800) return;
+  let mode = delayedMode.value;
+  delayedMode = null;
+  if (lastPower === true) startSet(CMD_MODE, modeValue(mode), mode);
+  else syncControl(CMD_MODE);
 }
-
-
-// ============================================================
-// UART RECEIVE
-// ============================================================
-
-uart.recv(
-  function(data) {
-
-    print("");
-
-    print(
-      "RX CHUNK [" +
-      data.length +
-      "]: " +
-      dump(data)
-    );
-
-
-    // During handshake the packets are only displayed.
-
-    if (!ready) {
+function fanCode(v) {
+  if (v === "AUTO") return 65;
+  if (v === "QUIET") return 49;
+  if (v === "LOW") return 50;
+  if (v === "MEDIUM") return 52;
+  if (v === "HIGH") return 54;
+  return null;
+}
+function control(cmd, ev) {
+  if (!ready || syncing) return;
+  let v = eventValue(ev);
+  if (v === null || v === undefined) return;
+  if (ev.source && typeof Shelly !== "undefined" &&
+      typeof Shelly.getCurrentScriptId === "function" &&
+      ev.source === "script:" + Shelly.getCurrentScriptId()) return;
+  let vc = controlVC(cmd);
+  if (vc && vc.getValue() !== v) return;
+  let raw = null;
+  if (cmd === CMD_MODE) raw = modeValue(v);
+  if (cmd === CMD_FAN) raw = fanCode(v);
+  if (cmd === CMD_POWER && typeof v === "boolean") raw = v ? 48 : 49;
+  if (cmd === CMD_TARGET && typeof v === "number" && v >= 16 && v <= 30) {
+    v = Math.round(v);
+    raw = v;
+  }
+  if (raw === null) return;
+  // A new mode while waiting for ON replaces only the queued mode.
+  // Never send a second ON or extend the original deadline.
+  if (cmd === CMD_MODE && delayedMode !== null) {
+    if (clockMs() >= delayedMode.until) cancelControl("mode expired");
+    else delayedMode.value = v;
+    return;
+  }
+  let reversing = pending !== null && pending.cmd === cmd && pending.want !== v;
+  if (!reversing && v === confirmed(cmd) && delayedMode === null) return;
+  if (pending !== null && pending.cmd === cmd && pending.want === v) return;
+  let stopping = pending !== null && pending.cmd === CMD_POWER && !pending.want;
+  if (stopping && cmd === CMD_MODE) { syncControl(cmd); return; }
+  cancelControl("superseded");
+  let now = clockMs();
+  if (cmd === CMD_MODE) {
+    if (lastPower === null || powerAt === null || now < powerAt || now-powerAt > 90000) {
+      syncControl(cmd);
+      requestData(CMD_POWER, "refresh power before mode");
       return;
     }
-
-
-    for (
-      let i = 0;
-      i < data.length;
-      i++
-    ) {
-
-      rxBuffer.push(
-        data.at(i)
-      );
+    if (lastPower === false) {
+      if (startSet(CMD_POWER, 48, true)) {
+        delayedMode = {value:v, start:now, until:now+5000};
+      } else syncControl(cmd);
+      return;
     }
-
-
-    processRxBuffer();
   }
-);
-
-
-// ============================================================
-// VIRTUAL POWER
-// ============================================================
-
-if (vcPower) {
-
-  vcPower.on(
-    "change",
-    function(ev) {
-
-      if (!ready) {
-        return;
-      }
-
-
-      let value =
-        eventValue(ev);
-
-
-      print(
-        "VC POWER EVENT = " +
-        value
-      );
-
-
-      if (
-        value !== true &&
-        value !== false
-      ) {
-
-        return;
-      }
-
-
-      if (
-        value === lastPower
-      ) {
-
-        print(
-          "VC POWER SYNC - NO TX"
-        );
-
-        return;
-      }
-
-
-      if (value) {
-
-        sendCommand(
-          CMD_POWER,
-          48,
-          "POWER ON"
-        );
-
-      } else {
-
-        sendCommand(
-          CMD_POWER,
-          49,
-          "POWER OFF"
-        );
-      }
-
-
-      lastPower =
-        value;
-    }
-  );
+  startSet(cmd, raw, v);
 }
-
-
-// ============================================================
-// VIRTUAL TARGET
-// ============================================================
-
-if (vcTarget) {
-
-  vcTarget.on(
-    "change",
-    function(ev) {
-
-      if (!ready) {
-        return;
-      }
-
-
-      let raw =
-        eventValue(ev);
-
-
-      print("");
-      print("---------------------------------------");
-
-
-      print(
-        "TARGET VC EVENT RAW = " +
-        raw
-      );
-
-
-      if (
-        raw === null
-      ) {
-
-        print(
-          "TARGET EVENT HAS NO VALUE"
-        );
-
-        print(
-          "---------------------------------------"
-        );
-
-        return;
-      }
-
-
-      let temp =
-        Number(raw);
-
-
-      if (
-        isNaN(temp)
-      ) {
-
-        print(
-          "TARGET EVENT NaN - BLOCKED"
-        );
-
-        print(
-          "---------------------------------------"
-        );
-
-        return;
-      }
-
-
-      temp =
-        Math.round(temp);
-
-
-      if (temp < 16) {
-        temp = 16;
-      }
-
-
-      if (temp > 30) {
-        temp = 30;
-      }
-
-
-      print(
-        "TARGET VC = " +
-        temp +
-        " C"
-      );
-
-
-      if (
-        lastTarget !== null &&
-        temp === lastTarget
-      ) {
-
-        print(
-          "TARGET SYNC - NO TX"
-        );
-
-        print(
-          "---------------------------------------"
-        );
-
-        return;
-      }
-
-
-      print(
-        "USER TARGET CHANGE -> " +
-        temp +
-        " C"
-      );
-
-
-      pendingVerify =
-        temp;
-
-
-      let ok =
-        sendCommand(
-          CMD_TARGET,
-          temp,
-          "TARGET " +
-          temp +
-          " C"
-        );
-
-
-      if (ok) {
-
-        print(
-          "TARGET TX OK - VERIFY WILL FOLLOW"
-        );
-      }
-
-
-      print(
-        "---------------------------------------"
-      );
-    }
-  );
-}
-
+if (vcPower) vcPower.on("change", function(ev) { control(CMD_POWER, ev); });
+if (vcTarget) vcTarget.on("change", function(ev) { control(CMD_TARGET, ev); });
+if (vcMode) vcMode.on("change", function(ev) { control(CMD_MODE, ev); });
+if (vcFan) vcFan.on("change", function(ev) { control(CMD_FAN, ev); });
 
 // ============================================================
-// VIRTUAL MODE - V7.9-review
-//
-// IMPORTANT:
-//
-// If Toshiba is already ON:
-//     MODE command only.
-//
-// If Toshiba is OFF / state unknown:
-//     POWER ON
-//     wait 800 ms
-//     MODE command.
-//
-// Readback B0 verifies the actual mode.
-//
-// ============================================================
 
-if (vcMode) {
-
-  vcMode.on(
-    "change",
-    function(ev) {
-
-      if (!ready) {
-        return;
-      }
-
-
-      let value =
-        eventValue(ev);
-
-
-      if (
-        value === null ||
-        value === undefined
-      ) {
-
-        return;
-      }
-
-
-      value =
-        String(value);
-
-
-      print("");
-      print("########################################");
-      print("# V7.9-review MODE COMMAND");
-
-      print(
-        "# MODE = " +
-        value
-      );
-
-      print(
-        "# POWER STATE = " +
-        lastPower
-      );
-
-
-      if (
-        value === lastMode
-      ) {
-
-        print(
-          "# MODE SYNC - NO TX"
-        );
-
-        print(
-          "########################################"
-        );
-
-        return;
-      }
-
-
-      let mode =
-        modeValue(value);
-
-
-      if (mode === null) {
-
-        print(
-          "# UNKNOWN MODE - BLOCKED"
-        );
-
-        print(
-          "########################################"
-        );
-
-        return;
-      }
-
-
-      // ======================================================
-      // ALREADY ON
-      // ======================================================
-
-      if (lastPower === true) {
-
-        sendModeOnly(value);
-
-        print(
-          "########################################"
-        );
-
-        return;
-      }
-
-
-      // ======================================================
-      // OFF / UNKNOWN
-      // ======================================================
-
-      print(
-        "# POWER NOT ON -> POWER ON FIRST"
-      );
-
-
-      let powerOk =
-        sendCommand(
-          CMD_POWER,
-          48,
-          "POWER ON"
-        );
-
-
-      if (!powerOk) {
-
-        print(
-          "# POWER TX FAILED"
-        );
-
-        print(
-          "########################################"
-        );
-
-        return;
-      }
-
-
-      lastPower =
-        true;
-
-
-      Timer.set(
-        800,
-        false,
-        function() {
-
-          print(
-            "# DELAY COMPLETE -> SEND MODE"
-          );
-
-
-          sendModeOnly(
-            value
-          );
-        }
-      );
-
-
-      print(
-        "########################################"
-      );
-    }
-  );
-}
-// ============================================================
-// VIRTUAL FAN
-// ============================================================
-
-if (vcFan) {
-
-  vcFan.on(
-    "change",
-    function(ev) {
-
-      if (!ready) {
-        return;
-      }
-
-
-      let value =
-        eventValue(ev);
-
-
-      if (
-        value === null ||
-        value === undefined
-      ) {
-
-        return;
-      }
-
-
-      value =
-        String(value);
-
-
-      print("");
-      print("---------------------------------------");
-
-      print(
-        "FAN VC = " +
-        value
-      );
-
-
-      if (
-        value === lastFan
-      ) {
-
-        print(
-          "FAN SYNC - NO TX"
-        );
-
-        print(
-          "---------------------------------------"
-        );
-
-        return;
-      }
-
-
-      let fanValue =
-        null;
-
-
-      if (value === "AUTO") {
-
-        fanValue =
-          65;
-
-      } else if (
-        value === "QUIET"
-      ) {
-
-        fanValue =
-          49;
-
-      } else if (
-        value === "LOW"
-      ) {
-
-        fanValue =
-          50;
-
-      } else if (
-        value === "MEDIUM"
-      ) {
-
-        fanValue =
-          52;
-
-      } else if (
-        value === "HIGH"
-      ) {
-
-        fanValue =
-          54;
-      }
-
-
-      if (fanValue === null) {
-
-        print(
-          "UNKNOWN FAN VALUE"
-        );
-
-        print(
-          "---------------------------------------"
-        );
-
-        return;
-      }
-
-
-      sendCommand(
-        CMD_FAN,
-        fanValue,
-        "FAN " + value
-      );
-
-
-      lastFan =
-        value;
-
-
-      print(
-        "---------------------------------------"
-      );
-    }
-  );
-}
-
-
-// ============================================================
 // HANDSHAKE PACKETS
 // ============================================================
 
@@ -2473,14 +1337,12 @@ let handshake = [
   "\x02\x00\x02\x00\x00\x00\x00\xFE"
 ];
 
-
 let handshake2 = [
 
   "\x02\x00\x02\x01\x00\x00\x02\x00\x00\xFB",
 
   "\x02\x00\x02\x02\x00\x00\x02\x00\x00\xFA"
 ];
-
 
 // ============================================================
 // HANDSHAKE STATE
@@ -2489,142 +1351,39 @@ let handshake2 = [
 let hsStep =
   0;
 
-
+// Same eight packets and relative delays as V7.9. Stop on a short write.
 function sendHandshakeStep() {
+  if (hsStep === 8) {
+    ready = true;
+    print("TOSHIBA V7.10-review READY");
 
-  if (
-    hsStep >=
-    handshake.length
-  ) {
-
-    print("");
-    print(
-      "FIRST HANDSHAKE BLOCK COMPLETE"
-    );
-
-
-    Timer.set(
-      2000,
-      false,
-      function() {
-
-        print("");
-        print(
-          "TX HS7: " +
-          dump(handshake2[0])
-        );
-
-
-        uart.send(
-          handshake2[0]
-        );
-
-
-        Timer.set(
-          500,
-          false,
-          function() {
-
-            print("");
-            print(
-              "TX HS8: " +
-              dump(handshake2[1])
-            );
-
-
-            uart.send(
-              handshake2[1]
-            );
-
-
-            Timer.set(
-              1500,
-              false,
-              function() {
-
-                ready =
-                  true;
-
-
-                print("");
-                print("########################################");
-                print("# TOSHIBA V7.9-review READY");
-                print("# UART 9600 8E1");
-                print("# TX = IO1");
-                print("# RX = IO2");
-                print("# FRAME LENGTH FIX = YES");
-                print("# D8 ENERGY        = YES");
-                print("# POWER ESTIMATE   = YES");
-                print("# MODE FIX          = YES");
-                print("# MODE VERIFY       = YES");
-                print("# MQTT TELEMETRY    = " + (MQTT_ENABLED ? "ENABLED" : "DISABLED"));
-                print("########################################");
-
-
-                mqttPublish(
-                  "status",
-                  "online"
-                );
-
-
-                startMainLoop();
-              }
-            );
-          }
-        );
-      }
-    );
-
-
+    startMainLoop();
     return;
   }
-
-
-  print("");
-  print(
-    "TX HS" +
-    (hsStep + 1) +
-    ": " +
-    dump(
-      handshake[hsStep]
-    )
-  );
-
-
-  uart.send(
-    handshake[hsStep]
-  );
-
-
+  let packet = hsStep < 6 ? handshake[hsStep] : handshake2[hsStep-6];
+  let sent = 0;
+  try { sent = uart.send(packet); } catch (e) { sent = 0; }
+  if (sent !== packet.length) {
+    print("Handshake TX failed at step " + (hsStep+1));
+    return;
+  }
   hsStep++;
-
-
-  Timer.set(
-    500,
-    false,
-    sendHandshakeStep
-  );
+  let delay = 500;
+  if (hsStep === 6) delay = 2500;
+  if (hsStep === 8) delay = 1500;
+  Timer.set(delay, false, sendHandshakeStep);
 }
 
-
-// ============================================================
 // MAIN LOOP
-//
-// One chained timer only.
-// Avoids "Too many running timers".
-//
-// ============================================================
 
 let loopStep =
   0;
-
 
 function mainLoopStep() {
 
   if (!ready) {
     return;
   }
-
 
   // ==========================================================
   // STEP 0 - POWER
@@ -2637,7 +1396,6 @@ function mainLoopStep() {
       "POWER"
     );
   }
-
 
   // ==========================================================
   // STEP 1 - MODE
@@ -2653,7 +1411,6 @@ function mainLoopStep() {
     );
   }
 
-
   // ==========================================================
   // STEP 2 - TARGET
   // ==========================================================
@@ -2667,7 +1424,6 @@ function mainLoopStep() {
       "TARGET"
     );
   }
-
 
   // ==========================================================
   // STEP 3 - FAN
@@ -2683,7 +1439,6 @@ function mainLoopStep() {
     );
   }
 
-
   // ==========================================================
   // STEP 4 - ROOM
   // ==========================================================
@@ -2697,7 +1452,6 @@ function mainLoopStep() {
       "ROOM"
     );
   }
-
 
   // ==========================================================
   // STEP 5 - OUTDOOR
@@ -2713,7 +1467,6 @@ function mainLoopStep() {
     );
   }
 
-
   // ==========================================================
   // STEP 6 - IDU E4
   // ==========================================================
@@ -2727,7 +1480,6 @@ function mainLoopStep() {
       "IDU E4"
     );
   }
-
 
   // ==========================================================
   // STEP 7 - ODU E5
@@ -2743,7 +1495,6 @@ function mainLoopStep() {
     );
   }
 
-
   // ==========================================================
   // STEPS 8...16
   //
@@ -2752,62 +1503,12 @@ function mainLoopStep() {
   //
   // ==========================================================
 
-
   // ==========================================================
-  // STEP 17
-  //
-  // Priority:
-  // 1. Mode verify
-  // 2. Target verify
-  // 3. Normal room request
-  //
-  // ==========================================================
-
-  else if (
-    loopStep === 17
-  ) {
-
-    if (
-      pendingModeVerify !== null
-    ) {
-
-      print("");
-      print(
-        "REQUEST MODE VERIFY"
-      );
-
-
-      requestData(
-        CMD_MODE,
-        "MODE VERIFY"
-      );
-
-    } else if (
-      pendingVerify !== 0
-    ) {
-
-      print("");
-      print(
-        "REQUEST TARGET VERIFY"
-      );
-
-
-      requestData(
-        CMD_TARGET,
-        "TARGET VERIFY"
-      );
-
-    } else {
-
-      requestData(
-        CMD_ROOM,
-        "ROOM"
-      );
-    }
+  // Verification GETs are scheduled by checkControl.
+  else if (loopStep === 17) {
+    requestData(CMD_ROOM, "ROOM");
   }
 
-
-  // ==========================================================
   // STEP 18 - OUTDOOR
   // ==========================================================
 
@@ -2820,7 +1521,6 @@ function mainLoopStep() {
       "OUTDOOR"
     );
   }
-
 
   // ==========================================================
   // STEP 19 - IDU
@@ -2836,7 +1536,6 @@ function mainLoopStep() {
     );
   }
 
-
   // ==========================================================
   // STEP 20 - ODU
   // ==========================================================
@@ -2850,7 +1549,6 @@ function mainLoopStep() {
       "ODU E5"
     );
   }
-
 
   // ==========================================================
   // STEP 21 - ENERGY DAILY
@@ -2870,13 +1568,11 @@ function mainLoopStep() {
     );
   }
 
-
   // ==========================================================
   // NEXT STEP
   // ==========================================================
 
   loopStep++;
-
 
   if (
     loopStep > 21
@@ -2885,7 +1581,6 @@ function mainLoopStep() {
     loopStep =
       0;
   }
-
 
   // ~22 x 2750 ms = 60.5 s
 
@@ -2896,7 +1591,6 @@ function mainLoopStep() {
   );
 }
 
-
 // ============================================================
 // START MAIN LOOP
 // ============================================================
@@ -2906,12 +1600,10 @@ function startMainLoop() {
   loopStep =
     0;
 
-
   print("");
   print(
     "START MAIN LOOP"
   );
-
 
   Timer.set(
     500,
@@ -2920,33 +1612,11 @@ function startMainLoop() {
   );
 }
 
-
 // ============================================================
 // BOOT
-// ============================================================
-
-print("");
-print("########################################");
-print("# TOSHIBA PILL V7.9-review");
-print("#");
-print("# IO1 = TX");
-print("# IO2 = RX");
-print("# UART = 9600 8E1");
-print("#");
-print("# STREAM PARSER     = YES");
-print("# FRAME LENGTH      = BYTE6 + 8");
-print("# D8 ENERGY         = YES");
-print("# POWER ESTIMATE    = YES");
-print("# TARGET VERIFY     = YES");
-print("# MODE FIX          = YES");
-print("# MODE VERIFY       = YES");
-print("# MQTT TELEMETRY    = " + (MQTT_ENABLED ? "ENABLED" : "DISABLED"));
-print("#");
-print("# MQTT BASE:");
-print("# " + MQTT_BASE + "/");
-print("########################################");
-
-
+print("TOSHIBA V7.10-review UART 9600 8E1");
+uart.recv(receiveBytes);
+Timer.set(250, true, maintain);
 Timer.set(
   1000,
   false,
@@ -2956,7 +1626,6 @@ Timer.set(
     print(
       "START HANDSHAKE"
     );
-
 
     sendHandshakeStep();
   }
