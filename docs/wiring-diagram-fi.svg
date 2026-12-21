@@ -1,0 +1,80 @@
+<svg xmlns="http://www.w3.org/2000/svg" xml:lang="fi" width="1400" height="720" viewBox="0 0 1400 720" role="img" aria-labelledby="title desc">
+<title id="title">Toshiba CN22 – Shelly The Pill | Periaatekaavio</title>
+<desc id="desc">Musta +5 V jatkuu punaisena USB-syöttöön ja haarautuu muuntimelle. Pinkki maa jatkuu mustana. Sininen TX kulkee HV1–LV1-parin kautta valkoiseen RX-johtoon. Vihreä TX kulkee LV2–HV2-parin kautta valkoiseen RX-johtoon.</desc>
+<rect width="1400" height="720" fill="white"/>
+<g font-family="Arial, Helvetica, sans-serif" fill="#162b40">
+<text x="42" y="56" text-anchor="start" font-size="36" font-weight="700" fill="#162b40">Toshiba CN22 – Shelly The Pill</text>
+<text x="1358" y="54" text-anchor="end" font-size="23" font-weight="700" fill="#162b40">UART  9600 baud · 8E1</text>
+<text x="42" y="94" text-anchor="start" font-size="18" font-weight="700" fill="#506174">PERIAATEKAAVIO</text>
+<rect x="42" y="130" width="293" height="485" fill="white" stroke="#162b40" stroke-width="2.5"/>
+<rect x="1065" y="130" width="293" height="485" fill="white" stroke="#162b40" stroke-width="2.5"/>
+<rect x="525" y="273" width="350" height="342" fill="white" stroke="#162b40" stroke-width="2.5"/>
+<text x="188" y="171" text-anchor="middle" font-size="26" font-weight="700" fill="#162b40">Toshiba CN22</text>
+<text x="1211" y="171" text-anchor="middle" font-size="26" font-weight="700" fill="#162b40">Shelly The Pill</text>
+<text x="188" y="200" text-anchor="middle" font-size="18" font-weight="400" fill="#506174">UART 5 V</text>
+<text x="1211" y="200" text-anchor="middle" font-size="18" font-weight="400" fill="#506174">USB +5 V · UART 3,3 V</text>
+<path d="M335 239 L700 239" stroke="#000000" stroke-width="7" fill="none"/>
+<path d="M700 239 L1065 239" stroke="#e00000" stroke-width="7" fill="none"/>
+<path d="M700 239 L700 273" stroke="#000000" stroke-width="7" fill="none"/>
+<circle cx="700" cy="239" r="7" fill="#101820"/>
+<circle cx="700" cy="273" r="7" fill="#101820"/>
+<text x="700" y="301" text-anchor="middle" font-size="19" font-weight="700" fill="#162b40">+5 V syöttö</text>
+<text x="700" y="334" text-anchor="middle" font-size="24" font-weight="700" fill="#162b40">UART-tasomuunnin</text>
+<text x="700" y="360" text-anchor="middle" font-size="20" font-weight="400" fill="#162b40">5 V ↔ 3,3 V</text>
+<text x="700" y="597" text-anchor="middle" font-size="18" font-weight="400" fill="#506174">3,3 V muodostetaan sisäisesti</text>
+<text x="309" y="246" text-anchor="end" font-size="22" font-weight="700" fill="#162b40">+5 V</text>
+<text x="1091" y="246" text-anchor="start" font-size="22" font-weight="700" fill="#162b40">+5 V (USB)</text>
+<text x="515" y="223" text-anchor="middle" font-size="18" font-weight="400" fill="#506174">Musta</text>
+<text x="885" y="223" text-anchor="middle" font-size="18" font-weight="400" fill="#506174">Punainen</text>
+<circle cx="335" cy="239" r="7" fill="#101820"/>
+<circle cx="1065" cy="239" r="7" fill="#101820"/>
+<text x="309" y="409" text-anchor="end" font-size="22" font-weight="700" fill="#162b40">GND</text>
+<text x="1091" y="409" text-anchor="start" font-size="22" font-weight="700" fill="#162b40">GND</text>
+<text x="430" y="386" text-anchor="middle" font-size="18" font-weight="400" fill="#506174">Pinkki</text>
+<text x="970" y="386" text-anchor="middle" font-size="18" font-weight="400" fill="#506174">Musta</text>
+<path d="M335 402 L525 402" stroke="#f04391" stroke-width="7" fill="none"/>
+<path d="M875 402 L1065 402" stroke="#000000" stroke-width="7" fill="none"/>
+<text x="548" y="409" text-anchor="start" font-size="21" font-weight="700" fill="#162b40">GND</text>
+<text x="852" y="409" text-anchor="end" font-size="21" font-weight="700" fill="#162b40">GND</text>
+<circle cx="525" cy="402" r="7" fill="#101820"/>
+<circle cx="875" cy="402" r="7" fill="#101820"/>
+<path d="M618 402 L782 402" stroke="#506174" stroke-width="2.5" fill="none"/>
+<circle cx="335" cy="402" r="7" fill="#101820"/>
+<circle cx="1065" cy="402" r="7" fill="#101820"/>
+<text x="309" y="487" text-anchor="end" font-size="22" font-weight="700" fill="#162b40">TX</text>
+<text x="1091" y="487" text-anchor="start" font-size="22" font-weight="700" fill="#162b40">IO2 / RX</text>
+<text x="430" y="464" text-anchor="middle" font-size="18" font-weight="400" fill="#506174">Sininen</text>
+<text x="970" y="464" text-anchor="middle" font-size="18" font-weight="400" fill="#506174">Valkoinen</text>
+<path d="M335 480 L525 480" stroke="#0066d9" stroke-width="7" fill="none"/>
+<path d="M875 480 L1065 480" stroke="#78838d" stroke-width="11" fill="none"/>
+<path d="M875 480 L1065 480" stroke="#ffffff" stroke-width="7" fill="none"/>
+<text x="548" y="487" text-anchor="start" font-size="21" font-weight="700" fill="#162b40">HV1</text>
+<text x="852" y="487" text-anchor="end" font-size="21" font-weight="700" fill="#162b40">LV1</text>
+<circle cx="525" cy="480" r="7" fill="#101820"/>
+<circle cx="875" cy="480" r="7" fill="#101820"/>
+<path d="M618 480 L782 480" stroke="#506174" stroke-width="2.5" fill="none"/>
+<path d="M442 480 l-21 -12 v24 Z" fill="#162b40"/>
+<path d="M712 480 l-21 -12 v24 Z" fill="#162b40"/>
+<path d="M982 480 l-21 -12 v24 Z" fill="#162b40"/>
+<circle cx="335" cy="480" r="7" fill="#101820"/>
+<circle cx="1065" cy="480" r="7" fill="#101820"/>
+<text x="309" y="565" text-anchor="end" font-size="22" font-weight="700" fill="#162b40">RX</text>
+<text x="1091" y="565" text-anchor="start" font-size="22" font-weight="700" fill="#162b40">IO1 / TX</text>
+<text x="430" y="542" text-anchor="middle" font-size="18" font-weight="400" fill="#506174">Valkoinen</text>
+<text x="970" y="542" text-anchor="middle" font-size="18" font-weight="400" fill="#506174">Vihreä</text>
+<path d="M335 558 L525 558" stroke="#78838d" stroke-width="11" fill="none"/>
+<path d="M335 558 L525 558" stroke="#ffffff" stroke-width="7" fill="none"/>
+<path d="M875 558 L1065 558" stroke="#008b37" stroke-width="7" fill="none"/>
+<text x="548" y="565" text-anchor="start" font-size="21" font-weight="700" fill="#162b40">HV2</text>
+<text x="852" y="565" text-anchor="end" font-size="21" font-weight="700" fill="#162b40">LV2</text>
+<circle cx="525" cy="558" r="7" fill="#101820"/>
+<circle cx="875" cy="558" r="7" fill="#101820"/>
+<path d="M618 558 L782 558" stroke="#506174" stroke-width="2.5" fill="none"/>
+<path d="M418 558 l21 -12 v24 Z" fill="#162b40"/>
+<path d="M688 558 l21 -12 v24 Z" fill="#162b40"/>
+<path d="M958 558 l21 -12 v24 Z" fill="#162b40"/>
+<circle cx="335" cy="558" r="7" fill="#101820"/>
+<circle cx="1065" cy="558" r="7" fill="#101820"/>
+<text x="42" y="658" text-anchor="start" font-size="20" font-weight="400" fill="#506174">TX/RX-suunnat perustuvat projektin kytkentämuistiinpanoihin.</text>
+<text x="42" y="691" text-anchor="start" font-size="20" font-weight="700" fill="#162b40">Tasomuuntimen tarkka malli ja fyysinen nastajärjestys on vahvistettava ennen kytkentää.</text>
+</g></svg>
